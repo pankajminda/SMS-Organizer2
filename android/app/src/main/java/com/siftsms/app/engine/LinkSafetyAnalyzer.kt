@@ -48,7 +48,7 @@ object LinkSafetyAnalyzer {
     )
 
     private val PHONE_REGEX = Regex(
-        """(?<![\dA-Za-z])(?:\+\d{1,3}[\s-]?)?(?:\(?\d{3,5}\)?[\s-]?\d{3,4}[\s-]?\d{3,4})(?![\dA-Za-z])"""
+        """(?<![\dA-Za-z])(?:\+\d{1,3}[\s-]?)?(?:\(?\d{3,5}\)?(?:[\s-]?\d{3,6}){1,2})(?![\dA-Za-z])"""
     )
 
     private val TRAILING_PUNCTUATION = setOf('.', ',', ';', ':', '!', '?', ')', ']', '}', '"', '\'')
@@ -184,9 +184,9 @@ object LinkSafetyAnalyzer {
             val prefix = text.substring(prefixWindowStart, start)
             if (NON_PHONE_PREFIX_REGEX.containsMatchIn(prefix)) continue
 
-            // Avoid matching date/year strings or decimal numbers
-            if (start > 0 && text[start - 1] == '.') continue
-            if (end < text.length && text[end] == '.') continue
+            // Avoid matching decimal numbers while still allowing sentence-ending periods
+            if (start >= 2 && text[start - 1] == '.' && text[start - 2].isDigit()) continue
+            if (end + 1 < text.length && text[end] == '.' && text[end + 1].isDigit()) continue
 
             val telTarget = if (raw.startsWith("+")) "+$digitsOnly" else digitsOnly
             spans.add(

@@ -5,6 +5,7 @@ import com.siftsms.app.data.SmsCategory
 import com.siftsms.app.data.SmsRecord
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
@@ -161,12 +162,12 @@ class SmsBackupManagerTest {
 
     @Test
     fun backupIntervalDays_mapsConfiguredFrequenciesAndDisablesOff() {
-        assertEquals(1L, SmsBackupManager.backupIntervalDays("Daily"))
-        assertEquals(1L, SmsBackupManager.backupIntervalDays("  daily "))
-        assertEquals(7L, SmsBackupManager.backupIntervalDays("Weekly"))
-        assertEquals(30L, SmsBackupManager.backupIntervalDays("Monthly"))
-        assertEquals(null, SmsBackupManager.backupIntervalDays("Off"))
-        assertEquals(null, SmsBackupManager.backupIntervalDays("Unknown"))
+        assertEquals(1L, requireNotNull(SmsBackupManager.backupIntervalDays("Daily")))
+        assertEquals(1L, requireNotNull(SmsBackupManager.backupIntervalDays("  daily ")))
+        assertEquals(7L, requireNotNull(SmsBackupManager.backupIntervalDays("Weekly")))
+        assertEquals(30L, requireNotNull(SmsBackupManager.backupIntervalDays("Monthly")))
+        assertNull(SmsBackupManager.backupIntervalDays("Off"))
+        assertNull(SmsBackupManager.backupIntervalDays("Unknown"))
     }
 
     @Test

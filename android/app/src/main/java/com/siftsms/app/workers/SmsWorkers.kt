@@ -305,7 +305,7 @@ internal object ReminderAlertEvaluator {
             return startOfDayMillis(referenceTimestamp)
         }
         if (lower == "tomorrow") {
-            return startOfDayMillis(referenceTimestamp) + TimeUnit.DAYS.toMillis(1)
+            return startOfDayMillis(referenceTimestamp, addDays = 1)
         }
 
         val match = DAY_MONTH_YEAR_REGEX.matchEntire(raw) ?: return null
@@ -371,9 +371,10 @@ internal object ReminderAlertEvaluator {
         }.sortedBy { it.timestamp }
     }
 
-    private fun startOfDayMillis(timestamp: Long): Long {
+    private fun startOfDayMillis(timestamp: Long, addDays: Int = 0): Long {
         return Calendar.getInstance().apply {
             timeInMillis = timestamp
+            if (addDays != 0) add(Calendar.DAY_OF_YEAR, addDays)
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0)

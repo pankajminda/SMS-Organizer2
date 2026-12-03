@@ -59,19 +59,19 @@ class ReminderAlertEvaluatorTest {
 
         assertEquals(
             expectedTodayStart,
-            ReminderAlertEvaluator.parseReminderDueDayStartMillis("Today", now, now)
+            requireNotNull(ReminderAlertEvaluator.parseReminderDueDayStartMillis("Today", now, now))
         )
         assertEquals(
             expectedTomorrowStart,
-            ReminderAlertEvaluator.parseReminderDueDayStartMillis("Tomorrow", now, now)
+            requireNotNull(ReminderAlertEvaluator.parseReminderDueDayStartMillis("Tomorrow", now, now))
         )
         assertEquals(
             expectedDec15Start,
-            ReminderAlertEvaluator.parseReminderDueDayStartMillis("15 Dec", now, now)
+            requireNotNull(ReminderAlertEvaluator.parseReminderDueDayStartMillis("15 Dec", now, now))
         )
         assertEquals(
             expectedDec15Start,
-            ReminderAlertEvaluator.parseReminderDueDayStartMillis("15-Dec-2026", now, now)
+            requireNotNull(ReminderAlertEvaluator.parseReminderDueDayStartMillis("15-Dec-2026", now, now))
         )
     }
 
@@ -80,7 +80,7 @@ class ReminderAlertEvaluatorTest {
         val dec28 = dateMillis(2026, Calendar.DECEMBER, 28, 9)
         val parsed = ReminderAlertEvaluator.parseReminderDueDayStartMillis("05 Jan", dec28, dec28)
         assertNotNull(parsed)
-        assertEquals(dateMillis(2027, Calendar.JANUARY, 5, 0), parsed)
+        assertEquals(dateMillis(2027, Calendar.JANUARY, 5, 0), requireNotNull(parsed))
     }
 
     @Test

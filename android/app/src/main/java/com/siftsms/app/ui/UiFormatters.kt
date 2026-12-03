@@ -32,6 +32,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -347,7 +348,9 @@ internal fun buildInteractiveMessageText(
                                     fontWeight = FontWeight.Medium
                                 )
                             ),
-                            linkInteractionListener = { _ -> onUrlClick(span.displayText) }
+                            linkInteractionListener = LinkInteractionListener {
+                                onUrlClick(span.displayText)
+                            }
                         ),
                         start = span.start,
                         end = span.end
@@ -363,7 +366,9 @@ internal fun buildInteractiveMessageText(
                                     textDecoration = TextDecoration.Underline
                                 )
                             ),
-                            linkInteractionListener = { _ -> onPhoneClick(span.normalizedTarget) }
+                            linkInteractionListener = LinkInteractionListener {
+                                onPhoneClick(span.normalizedTarget)
+                            }
                         ),
                         start = span.start,
                         end = span.end

@@ -111,7 +111,11 @@ class DeliveryAndPrivacyTest {
 
     @Test
     fun threadMetaEntity_defaultsDraftEmptyAndPreferredSimUnset() {
-        val meta = ThreadMetaEntity(normalizedAddress = "+919800000001")
+        val meta = ThreadMetaEntity(
+            normalizedAddress = "+919800000001",
+            rawAddress = "+919800000001",
+            displayName = "Test Contact"
+        )
         assertEquals("", meta.draftText)
         assertEquals(-1, meta.preferredSimId)
     }

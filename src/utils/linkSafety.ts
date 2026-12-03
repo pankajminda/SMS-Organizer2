@@ -27,7 +27,7 @@ export interface MessageSafetyAssessment {
 
 const URL_REGEX = /\b(?:https?:\/\/[^\s<>"'()[\]{}]+|www\.[^\s<>"'()[\]{}]+)/gi;
 const PHONE_REGEX =
-  /(?<![\dA-Za-z])(?:\+\d{1,3}[\s-]?)?(?:\(?\d{3,5}\)?[\s-]?\d{3,4}[\s-]?\d{3,4})(?![\dA-Za-z])/g;
+  /(?<![\dA-Za-z])(?:\+\d{1,3}[\s-]?)?(?:\(?\d{3,5}\)?(?:[\s-]?\d{3,6}){1,2})(?![\dA-Za-z])/g;
 const TRAILING_PUNCT = new Set(['.', ',', ';', ':', '!', '?', ')', ']', '}', '"', "'"]);
 const NON_PHONE_PREFIX =
   /(?:rs\.?|inr|usd|eur|gbp|₹|\$|€|£|a\/c|acct|account|ref|utr|order|txn|id|pnr|otp)[\s:#-]*$/i;
@@ -204,8 +204,8 @@ export function extractInteractiveSpans(text: string): DetectedTextSpan[] {
 
     const prefix = text.slice(Math.max(0, start - 16), start);
     if (NON_PHONE_PREFIX.test(prefix)) continue;
-    if (start > 0 && text[start - 1] === '.') continue;
-    if (end < text.length && text[end] === '.') continue;
+    if (start >= 2 && text[start - 1] === '.' && /\d/.test(text[start - 2])) continue;
+    if (end + 1 < text.length && text[end] === '.' && /\d/.test(text[end + 1])) continue;
 
     const telTarget = raw.startsWith('+') ? `+${digitsOnly}` : digitsOnly;
     spans.push({
