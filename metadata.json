@@ -1,0 +1,6 @@
+{
+  "name": "Sift SMS",
+  "description": "Privacy-first smart SMS organizer with on-device categorization, OTP extraction, expense passbook, bill and travel reminders, offers vault, scheduled send, and Android SMS XML backup/restore.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

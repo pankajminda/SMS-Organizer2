@@ -1,0 +1,457 @@
+import React from 'react';
+import {
+  Archive,
+  BellOff,
+  Check,
+  CheckSquare,
+  Copy,
+  MailOpen,
+  Pin,
+  Plus,
+  Search,
+  ShieldAlert,
+  Sparkles,
+  Star,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { InboxFilter, SmsCategory, SmsThread } from '../types/sms';
+import { formatCurrency, formatRelativeTime } from '../utils/smsParser';
+
+interface ThreadListProps {
+  threads: SmsThread[];
+  activeFilter: InboxFilter;
+  onFilterChange: (filter: InboxFilter) => void;
+  searchQuery: string;
+  onSearchChange: (q: string) => void;
+  unreadOnly: boolean;
+  onToggleUnreadOnly: () => void;
+  selectedThreadId: string | null;
+  onSelectThread: (threadId: string) => void;
+  categoryCounts: Record<InboxFilter, number>;
+  selectedIds: Set<string>;
+  onToggleSelectId: (threadId: string) => void;
+  onClearSelection: () => void;
+  onBatchMarkRead: () => void;
+  onBatchArchive: () => void;
+  onBatchDelete: () => void;
+  onBatchMoveCategory: (cat: SmsCategory) => void;
+  onCopyOtp: (code: string, service: string) => void;
+  onOpenCompose: () => void;
+  onOpenSimulator: () => void;
+  showOtpBanner: boolean;
+  freshOtp?: { code: string; service: string; threadId: string; expiresAt: number };
+}
+
+const FILTER_TABS: Array<{ id: InboxFilter; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'personal', label: 'Personal' },
+  { id: 'transactions', label: 'Transactions' },
+  { id: 'promotions', label: 'Promotions' },
+  { id: 'starred', label: 'Starred' },
+  { id: 'archived', label: 'Archived' },
+  { id: 'spam', label: 'Spam' },
+];
+
+function getInitials(name: string): string {
+  const cleaned = name.replace(/[^a-zA-Z0-9\s]/g, '').trim();
+  const parts = cleaned.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return cleaned.slice(0, 2).toUpperCase() || 'SM';
+}
+
+function categoryLabel(cat: SmsCategory): string {
+  switch (cat) {
+    case 'personal':
+      return 'Personal';
+    case 'transactions':
+      return 'Transactions';
+    case 'promotions':
+      return 'Promotions';
+    case 'spam':
+      return 'Spam';
+  }
+}
+
+export const ThreadList: React.FC<ThreadListProps> = ({
+  threads,
+  activeFilter,
+  onFilterChange,
+  searchQuery,
+  onSearchChange,
+  unreadOnly,
+  onToggleUnreadOnly,
+  selectedThreadId,
+  onSelectThread,
+  categoryCounts,
+  selectedIds,
+  onToggleSelectId,
+  onClearSelection,
+  onBatchMarkRead,
+  onBatchArchive,
+  onBatchDelete,
+  onBatchMoveCategory,
+  onCopyOtp,
+  onOpenCompose,
+  onOpenSimulator,
+  showOtpBanner,
+  freshOtp,
+}) => {
+  const isSelecting = selectedIds.size > 0;
+
+  return (
+    <div className="flex flex-col h-full bg-white dark:bg-[#0F161E] border-r border-slate-200 dark:border-slate-800/90">
+      {/* Top Search & Action Header */}
+      <div className="px-4 pt-4 pb-3 border-b border-slate-200/80 dark:border-slate-800/80 space-y-3">
+        {isSelecting ? (
+          <div className="flex items-center justify-between gap-2 min-h-[44px]">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClearSelection}
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                aria-label="Clear selection"
+              >
+                <X className="w-5 h-5" />
+              </button>
+              <span className="text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                {selectedIds.size} selected
+              </span>
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={onBatchMarkRead}
+                title="Mark as read"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                <MailOpen className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={onBatchArchive}
+                title="Archive selected"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                <Archive className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onBatchMoveCategory('spam')}
+                title="Move to Spam"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                <ShieldAlert className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={onBatchDelete}
+                title="Delete selected"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-50">
+                Messages
+              </h1>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={onOpenSimulator}
+                className="min-h-[40px] px-3 rounded-xl text-xs font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Test SMS</span>
+              </button>
+              <button
+                type="button"
+                onClick={onOpenCompose}
+                className="min-h-[40px] px-3.5 rounded-xl text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-400 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+                <span>New</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Search Input + Unread Toggle */}
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => onSearchChange(e.target.value)}
+              placeholder="Search senders, OTPs, PNRs, amounts..."
+              className="w-full h-11 pl-10 pr-9 rounded-xl bg-slate-100 dark:bg-slate-800/80 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/40 transition-shadow"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => onSearchChange('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                aria-label="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onToggleUnreadOnly}
+            className={`h-11 px-3.5 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
+              unreadOnly
+                ? 'bg-slate-900 text-white border-slate-900 dark:bg-slate-100 dark:text-slate-950 dark:border-slate-100'
+                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+            }`}
+          >
+            Unread
+          </button>
+        </div>
+
+        {/* Category Filter Tabs */}
+        <div
+          className="flex items-center gap-1 overflow-x-auto pb-0.5 -mx-1 px-1 sift-scroll"
+          role="tablist"
+          aria-label="SMS Categories"
+        >
+          {FILTER_TABS.map((tab) => {
+            const active = activeFilter === tab.id;
+            const count = categoryCounts[tab.id];
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => onFilterChange(tab.id)}
+                className={`min-h-[38px] px-3 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                  active
+                    ? 'bg-blue-600 text-white dark:bg-blue-500 dark:text-white'
+                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
+                }`}
+              >
+                <span>{tab.label}</span>
+                {count > 0 && (
+                  <span
+                    className={`tabular-nums text-[11px] ${
+                      active ? 'text-blue-100 dark:text-blue-100' : 'text-slate-400 dark:text-slate-500'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Fresh OTP Quick-Copy Strip */}
+      {showOtpBanner && freshOtp && !isSelecting && (
+        <div className="mx-3 mt-3 p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => onSelectThread(freshOtp.threadId)}
+            className="text-left min-w-0 flex-1"
+          >
+            <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+              Recent OTP · {freshOtp.service}
+            </div>
+            <div className="font-mono text-lg font-semibold tracking-wider text-slate-900 dark:text-slate-50 tabular-nums">
+              {freshOtp.code}
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => onCopyOtp(freshOtp.code, freshOtp.service)}
+            className="min-h-[42px] px-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-400 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+          >
+            <Copy className="w-3.5 h-3.5" />
+            <span>Copy OTP</span>
+          </button>
+        </div>
+      )}
+
+      {/* Scrollable Thread List */}
+      <div className="flex-1 overflow-y-auto sift-scroll divide-y divide-slate-100 dark:divide-slate-800/70">
+        {threads.length === 0 ? (
+          <div className="px-6 py-16 text-center space-y-2">
+            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              No conversations here
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs mx-auto leading-relaxed">
+              {searchQuery
+                ? 'Try searching for a different sender, merchant, PNR, or OTP code.'
+                : 'Messages automatically sorted into this view will appear here.'}
+            </p>
+          </div>
+        ) : (
+          threads.map((thread) => {
+            const isActive = thread.meta.threadId === selectedThreadId;
+            const isChecked = selectedIds.has(thread.meta.threadId);
+            const last = thread.lastMessage;
+            const isUnread = thread.unreadCount > 0;
+            const hasFreshOtp = Boolean(last.otp && Date.now() < last.otp.expiresAt + 60 * 60 * 1000);
+
+            return (
+              <div
+                key={thread.meta.threadId}
+                className={`group relative flex items-start gap-3 px-4 py-3.5 transition-colors cursor-pointer ${
+                  isActive
+                    ? 'bg-blue-50/70 dark:bg-blue-950/35'
+                    : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                }`}
+                onClick={() => {
+                  if (isSelecting) {
+                    onToggleSelectId(thread.meta.threadId);
+                  } else {
+                    onSelectThread(thread.meta.threadId);
+                  }
+                }}
+              >
+                {/* Avatar / Multi-Select Trigger */}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleSelectId(thread.meta.threadId);
+                  }}
+                  aria-label={isChecked ? `Deselect ${thread.meta.senderName}` : `Select ${thread.meta.senderName}`}
+                  className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 text-sm font-semibold transition-transform active:scale-95 ${
+                    isChecked
+                      ? 'bg-blue-600 text-white dark:bg-blue-500 dark:text-white'
+                      : thread.meta.avatarTone
+                  }`}
+                >
+                  {isChecked ? (
+                    <Check className="w-5 h-5" />
+                  ) : (
+                    <span>{getInitials(thread.meta.senderName)}</span>
+                  )}
+                </button>
+
+                {/* Thread Content */}
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className={`text-sm truncate ${
+                          isUnread
+                            ? 'font-bold text-slate-950 dark:text-white'
+                            : 'font-semibold text-slate-800 dark:text-slate-200'
+                        }`}
+                      >
+                        {thread.meta.senderName}
+                      </span>
+                      {thread.meta.pinned && (
+                        <Pin className="w-3 h-3 text-slate-400 shrink-0" aria-label="Pinned" />
+                      )}
+                      {thread.meta.muted && (
+                        <BellOff className="w-3 h-3 text-slate-400 shrink-0" aria-label="Muted" />
+                      )}
+                      {thread.hasStarred && (
+                        <Star className="w-3 h-3 text-amber-500 fill-amber-500 shrink-0" aria-label="Starred" />
+                      )}
+                    </div>
+                    <span
+                      className={`text-xs tabular-nums shrink-0 ${
+                        isUnread
+                          ? 'font-semibold text-blue-600 dark:text-blue-400'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {formatRelativeTime(last.timestamp)}
+                    </span>
+                  </div>
+
+                  {/* Clean Preview Line */}
+                  <p
+                    className={`text-xs leading-relaxed line-clamp-2 ${
+                      isUnread
+                        ? 'font-medium text-slate-800 dark:text-slate-200'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {last.direction === 'outgoing' ? 'You: ' : ''}
+                    {last.body}
+                  </p>
+
+                  {/* Unboxed Metadata Line + Inline Action */}
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      <span>{categoryLabel(thread.category)}</span>
+                      {last.transaction && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            className={`font-mono tabular-nums font-medium ${
+                              last.transaction.type === 'credit'
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-slate-700 dark:text-slate-300'
+                            }`}
+                          >
+                            {last.transaction.type === 'credit' ? '+' : '-'}
+                            {formatCurrency(last.transaction.amount, last.transaction.currency)}
+                          </span>
+                        </>
+                      )}
+                      {last.reminder && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-amber-700 dark:text-amber-400 truncate">
+                            {last.reminder.dueDate}
+                          </span>
+                        </>
+                      )}
+                      {isUnread && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-semibold text-blue-600 dark:text-blue-400 tabular-nums">
+                            {thread.unreadCount} unread
+                          </span>
+                        </>
+                      )}
+                    </div>
+
+                    {hasFreshOtp && last.otp && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onCopyOtp(last.otp!.code, last.otp!.service);
+                        }}
+                        className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 shrink-0 py-0.5"
+                      >
+                        <Copy className="w-3 h-3" />
+                        <span className="font-mono tabular-nums">Copy {last.otp.code}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Subtle Bottom Hint for Multi-select */}
+      {!isSelecting && threads.length > 0 && (
+        <div className="hidden lg:flex items-center justify-between px-4 py-2.5 border-t border-slate-100 dark:border-slate-800/80 text-[11px] text-slate-400 dark:text-slate-500">
+          <span className="flex items-center gap-1.5">
+            <CheckSquare className="w-3.5 h-3.5" />
+            Click any avatar to multi-select
+          </span>
+          <span className="tabular-nums">{threads.length} conversations</span>
+        </div>
+      )}
+    </div>
+  );
+};
