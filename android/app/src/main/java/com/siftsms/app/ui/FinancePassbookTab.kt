@@ -19,8 +19,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalance
-import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -169,29 +169,31 @@ fun FinancePassbookTab(
         }
     }
 
-    val thisMonthSpent = remember(thisMonthTxns) {
-        thisMonthTxns.filter { it.meta.txnType == "DEBIT" }.sumOf { it.meta.txnAmount ?: 0.0 }
-    }
-    val lastMonthSpent = remember(lastMonthTxns) {
-        lastMonthTxns.filter { it.meta.txnType == "DEBIT" }.sumOf { it.meta.txnAmount ?: 0.0 }
-    }
-
-    val periodDebit = remember(periodTxns) {
-        periodTxns.filter { it.meta.txnType == "DEBIT" }.sumOf { it.meta.txnAmount ?: 0.0 }
-    }
-    val periodCredit = remember(periodTxns) {
-        periodTxns.filter { it.meta.txnType == "CREDIT" }.sumOf { it.meta.txnAmount ?: 0.0 }
-    }
     val currency = allTxns.firstOrNull()?.meta?.txnCurrency
         ?: balanceCards.firstOrNull()?.currency
         ?: "₹"
 
+    val periodDebitTxns = remember(periodTxns, currency) {
+        periodTxns.filter { it.meta.txnType == "DEBIT" && (it.meta.txnCurrency ?: currency) == currency }
+    }
+    val periodCreditTxns = remember(periodTxns, currency) {
+        periodTxns.filter { it.meta.txnType == "CREDIT" && (it.meta.txnCurrency ?: currency) == currency }
+    }
+    val periodDebit = remember(periodDebitTxns) {
+        periodDebitTxns.sumOf { it.meta.txnAmount ?: 0.0 }
+    }
+    val periodCredit = remember(periodCreditTxns) {
+        periodCreditTxns.sumOf { it.meta.txnAmount ?: 0.0 }
+    }
+
     val filteredTxns = remember(periodTxns, selectedFilter) {
         periodTxns.filter { msg -> matchesFinanceFilter(msg, selectedFilter) }
     }
-    val selectedCategoryTotal = remember(filteredTxns, selectedFilter) {
+    val selectedCategoryTotal = remember(filteredTxns, selectedFilter, currency) {
         if (selectedFilter == FinanceFilter.ALL) 0.0
-        else filteredTxns.sumOf { it.meta.txnAmount ?: 0.0 }
+        else filteredTxns
+            .filter { (it.meta.txnCurrency ?: currency) == currency }
+            .sumOf { it.meta.txnAmount ?: 0.0 }
     }
 
     val creditColor = Color(0xFF059669) // Emerald 600
@@ -240,28 +242,30 @@ fun FinancePassbookTab(
             }
         }
 
-        // 2. Spending vs Last Month Summary Cards
+        // 2. Period Summary Cards (SMS-detected debits & credits for selected period only)
         item(key = "spending-summary") {
             val periodCaption = when (selectedPeriod) {
                 PassbookPeriod.THIS_MONTH -> thisMonthName
                 PassbookPeriod.LAST_MONTH -> lastMonthName
-                PassbookPeriod.ALL_TIME -> "All recorded SMS"
+                PassbookPeriod.ALL_TIME -> "All SMS"
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Card(
                         modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Column(Modifier.padding(12.dp)) {
                             Text(
-                                text = "Spent · $periodCaption",
+                                text = "Debits · $periodCaption",
                                 style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Normal,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -271,21 +275,32 @@ fun FinancePassbookTab(
                                 text = "$currency${formatMoneyFast(periodDebit)}",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = "${periodDebitTxns.size} SMS alert${if (periodDebitTxns.size == 1) "" else "s"}",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Normal,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
 
                     Card(
                         modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Column(Modifier.padding(12.dp)) {
                             Text(
-                                text = "Credited · $periodCaption",
+                                text = "Credits · $periodCaption",
                                 style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Normal,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -295,54 +310,18 @@ fun FinancePassbookTab(
                                 text = "$currency${formatMoneyFast(periodCredit)}",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                color = creditColor
+                                fontWeight = FontWeight.SemiBold,
+                                color = creditColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                        }
-                    }
-                }
-
-                // Month-over-Month comparison strip
-                if (selectedPeriod == PassbookPeriod.THIS_MONTH || selectedPeriod == PassbookPeriod.LAST_MONTH) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                            Spacer(Modifier.height(2.dp))
                             Text(
-                                text = "This Month: $currency${formatMoneyFast(thisMonthSpent)}  ·  Last Month: $currency${formatMoneyFast(lastMonthSpent)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.weight(1f)
+                                text = "${periodCreditTxns.size} SMS alert${if (periodCreditTxns.size == 1) "" else "s"}",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Normal,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            if (lastMonthSpent > 0.0) {
-                                val pct = (((thisMonthSpent - lastMonthSpent) / lastMonthSpent) * 100.0).roundToInt()
-                                val deltaText = when {
-                                    pct > 0 -> "↑ ${pct}%"
-                                    pct < 0 -> "↓ ${abs(pct)}%"
-                                    else -> "0%"
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = MaterialTheme.colorScheme.primary
-                                ) {
-                                    Text(
-                                        text = deltaText,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
                         }
                     }
                 }
@@ -391,8 +370,8 @@ fun FinancePassbookTab(
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
                                                 Icon(
-                                                    imageVector = if (card.isWallet) Icons.Filled.AccountBalanceWallet
-                                                    else Icons.Filled.AccountBalance,
+                                                    imageVector = if (card.isWallet) Icons.Outlined.AccountBalanceWallet
+                                                    else Icons.Outlined.AccountBalance,
                                                     contentDescription = null,
                                                     tint = MaterialTheme.colorScheme.primary,
                                                     modifier = Modifier.size(15.dp)
@@ -544,20 +523,12 @@ fun FinancePassbookTab(
                         modifier = Modifier.padding(12.dp).fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(11.dp),
-                            color = avatarColor,
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = initials,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color.White
-                                )
-                            }
-                        }
+                        ContactAvatar(
+                            displayName = merchant,
+                            photoUri = null,
+                            size = 38.dp,
+                            fontSize = 12.sp
+                        )
 
                         Spacer(Modifier.width(10.dp))
 
@@ -565,7 +536,7 @@ fun FinancePassbookTab(
                             Text(
                                 text = merchant,
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Medium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

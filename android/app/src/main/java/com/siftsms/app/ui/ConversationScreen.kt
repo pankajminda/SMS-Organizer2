@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -283,37 +284,44 @@ internal fun ConversationScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    navigationIconContentColor = MaterialTheme.colorScheme.primary,
-                    actionIconContentColor = MaterialTheme.colorScheme.primary
-                ),
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = "Back",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
-                title = {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface
+            ) {
+                Column {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .height(48.dp)
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                contentDescription = "Back",
+                                modifier = Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.width(2.dp))
                         ContactAvatar(
                             displayName = thread.displayName,
                             photoUri = thread.photoUri,
-                            size = 34.dp,
-                            fontSize = 12.sp
+                            size = 32.dp,
+                            fontSize = 11.5.sp
                         )
-                        Column {
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = thread.displayName,
-                                style = MaterialTheme.typography.titleMedium,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -321,98 +329,107 @@ internal fun ConversationScreen(
                                 text = "${thread.rawAddress} · ${thread.category.name.lowercase().replaceFirstChar { it.uppercase() }}",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Normal,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                    }
-                },
-                actions = {
-                    IconButton(onClick = onTogglePin) {
-                        Icon(
-                            imageVector = Icons.Outlined.PushPin,
-                            contentDescription = if (thread.pinned) "Unpin thread" else "Pin thread",
-                            tint = if (thread.pinned) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Box {
-                        IconButton(onClick = { showOverflowMenu = true }) {
-                            Icon(
-                                Icons.Outlined.MoreVert,
-                                contentDescription = "More options",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = showOverflowMenu,
-                            onDismissRequest = { showOverflowMenu = false }
+                        IconButton(
+                            onClick = onTogglePin,
+                            modifier = Modifier.size(36.dp)
                         ) {
-                            DropdownMenuItem(
-                                text = { Text(if (thread.pinned) "Unpin conversation" else "Pin conversation") },
-                                leadingIcon = { Icon(Icons.Outlined.PushPin, contentDescription = null) },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    onTogglePin()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(if (thread.muted) "Unmute notifications" else "Mute notifications") },
-                                leadingIcon = {
-                                    Icon(
-                                        if (thread.muted) Icons.Outlined.Notifications else Icons.Outlined.NotificationsOff,
-                                        contentDescription = null
-                                    )
-                                },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    onToggleMute()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(if (thread.archived) "Unarchive" else "Archive") },
-                                leadingIcon = {
-                                    Icon(
-                                        if (thread.archived) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
-                                        contentDescription = null
-                                    )
-                                },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    onToggleArchive()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(if (thread.blocked) "Unblock sender" else "Block & Report Spam") },
-                                leadingIcon = { Icon(Icons.Outlined.Block, contentDescription = null) },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    onToggleBlock()
-                                }
-                            )
-                            HorizontalDivider()
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        "Delete conversation",
-                                        color = MaterialTheme.colorScheme.error
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Outlined.Delete,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error
-                                    )
-                                },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    showDeleteThreadDialog = true
-                                }
+                            Icon(
+                                imageVector = Icons.Outlined.PushPin,
+                                contentDescription = if (thread.pinned) "Unpin thread" else "Pin thread",
+                                modifier = Modifier.size(19.dp),
+                                tint = if (thread.pinned) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        Box {
+                            IconButton(
+                                onClick = { showOverflowMenu = true },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.MoreVert,
+                                    contentDescription = "More options",
+                                    modifier = Modifier.size(19.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(if (thread.pinned) "Unpin conversation" else "Pin conversation") },
+                                    leadingIcon = { Icon(Icons.Outlined.PushPin, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onTogglePin()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (thread.muted) "Unmute notifications" else "Mute notifications") },
+                                    leadingIcon = {
+                                        Icon(
+                                            if (thread.muted) Icons.Outlined.Notifications else Icons.Outlined.NotificationsOff,
+                                            contentDescription = null
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onToggleMute()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (thread.archived) "Unarchive" else "Archive") },
+                                    leadingIcon = {
+                                        Icon(
+                                            if (thread.archived) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
+                                            contentDescription = null
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onToggleArchive()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (thread.blocked) "Unblock sender" else "Block & Report Spam") },
+                                    leadingIcon = { Icon(Icons.Outlined.Block, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onToggleBlock()
+                                    }
+                                )
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            "Delete conversation",
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Outlined.Delete,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showDeleteThreadDialog = true
+                                    }
+                                )
+                            }
+                        }
                     }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                 }
-            )
+            }
         }
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {

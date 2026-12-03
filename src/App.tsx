@@ -79,7 +79,7 @@ export default function App() {
                     <span
                       className={`${
                         badgeText.length >= 3 ? 'w-[22px] h-[22px] text-[8.5px]' : 'w-[19px] h-[19px] text-[10px]'
-                      } rounded-full bg-[#1A73E8] dark:bg-[#8AB4F8] text-white dark:text-[#041E49] font-normal tabular-nums flex items-center justify-center shrink-0`}
+                      } rounded-full bg-[#1A73E8] dark:bg-[#8AB4F8] text-white dark:text-[#041E49] font-normal leading-none tabular-nums flex items-center justify-center shrink-0`}
                     >
                       {badgeText}
                     </span>
@@ -255,7 +255,7 @@ export default function App() {
                       <span
                         className={`absolute -top-1.5 -right-2.5 ${
                           badgeText.length >= 3 ? 'w-[19px] h-[19px] text-[7.5px]' : 'w-[16px] h-[16px] text-[9px]'
-                        } rounded-full bg-[#1A73E8] dark:bg-[#8AB4F8] text-white dark:text-[#041E49] font-normal tabular-nums flex items-center justify-center`}
+                        } rounded-full bg-[#1A73E8] dark:bg-[#8AB4F8] text-white dark:text-[#041E49] font-normal leading-none tabular-nums flex items-center justify-center`}
                       >
                         {badgeText}
                       </span>

@@ -546,36 +546,15 @@ internal fun InboxTab(
                                         Text(
                                             text = highlightedBody,
                                             style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = if (thread.unreadCount > 0) FontWeight.Medium else FontWeight.Normal,
-                                            color = if (thread.unreadCount > 0) MaterialTheme.colorScheme.onSurface
-                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontWeight = FontWeight.Normal,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f)
                                         )
                                         if (thread.unreadCount > 0) {
-                                            val unreadText = if (thread.unreadCount > 99) "99+" else "${thread.unreadCount}"
-                                            val badgeSize = if (unreadText.length >= 3) 21.dp else 18.dp
                                             Spacer(Modifier.width(8.dp))
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(badgeSize)
-                                            ) {
-                                                Box(
-                                                    contentAlignment = Alignment.Center,
-                                                    modifier = Modifier.fillMaxSize()
-                                                ) {
-                                                    Text(
-                                                        text = unreadText,
-                                                        color = MaterialTheme.colorScheme.onPrimary,
-                                                        fontSize = if (unreadText.length >= 3) 8.sp else 9.5.sp,
-                                                        fontWeight = FontWeight.Normal,
-                                                        maxLines = 1,
-                                                        softWrap = false
-                                                    )
-                                                }
-                                            }
+                                            UnreadCountBadge(count = thread.unreadCount)
                                         }
                                     }
 

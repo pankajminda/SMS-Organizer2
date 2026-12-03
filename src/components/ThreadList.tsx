@@ -552,13 +552,7 @@ export const ThreadList: React.FC<ThreadListProps> = ({
 
                   {/* Clean Preview Line + Circular Unread Count Badge */}
                   <div className="flex items-center gap-2">
-                    <p
-                      className={`text-xs leading-relaxed line-clamp-2 flex-1 ${
-                        isUnread
-                          ? 'font-medium text-[#1F1F1F] dark:text-[#E3E3E3]'
-                          : 'font-normal text-[#5F6368] dark:text-[#9AA0A6]'
-                      }`}
-                    >
+                    <p className="text-xs leading-relaxed line-clamp-2 flex-1 font-normal text-[#5F6368] dark:text-[#9AA0A6]">
                       {matchedMessage.direction === 'outgoing' ? 'You: ' : ''}
                       {renderHighlightedText(previewText, searchTerms)}
                     </p>
@@ -568,7 +562,7 @@ export const ThreadList: React.FC<ThreadListProps> = ({
                           thread.unreadCount > 99
                             ? 'w-[22px] h-[22px] text-[8.5px]'
                             : 'w-[19px] h-[19px] text-[10px]'
-                        } rounded-full bg-[#1A73E8] dark:bg-[#8AB4F8] text-white dark:text-[#041E49] font-normal tabular-nums flex items-center justify-center shrink-0`}
+                        } rounded-full bg-[#1A73E8] dark:bg-[#8AB4F8] text-white dark:text-[#041E49] font-normal leading-none tabular-nums flex items-center justify-center shrink-0`}
                       >
                         {thread.unreadCount > 99 ? '99+' : thread.unreadCount}
                       </span>

@@ -35,7 +35,7 @@ enum class SenderKind {
 object SmsIntelligenceEngine {
 
     /** Increment whenever classification/extraction logic improves so cached Room rows auto-reparse once. */
-    const val PARSER_VERSION = 9
+    const val PARSER_VERSION = 10
 
     private val bankPatterns = listOf(
         Regex("HDFC", RegexOption.IGNORE_CASE) to "HDFC Bank",
@@ -205,7 +205,11 @@ object SmsIntelligenceEngine {
         RegexOption.IGNORE_CASE
     )
     private val billNoticeRegex = Regex(
-        "\\b(bill\\s+of|statement\\s+generated|total\\s+due|min\\s+due|outstanding)\\b",
+        "\\b(bill\\s+of|statement\\s+(?:generated|for)|total\\s+due|min(?:imum)?\\s+due|outstanding|credit\\s+limit|available\\s+limit|payment\\s+due)\\b",
+        RegexOption.IGNORE_CASE
+    )
+    private val nonCompletedTxnRegex = Regex(
+        "\\b(failed|declined|unsuccessful|rejected|cancelled|canceled|could\\s+not\\s+be\\s+processed|insufficient\\s+(?:funds|balance)|mandate\\s+(?:created|registered|set\\s*up|modified|revoked|cancelled|paused|request)|autopay\\s+(?:created|registered|set\\s*up|cancelled|paused)|standing\\s+instruction\\s+(?:created|registered|cancelled)|collect\\s+request|payment\\s+request|will\\s+be\\s+(?:debited|auto-?debited|deducted)|scheduled\\s+for|upcoming\\s+(?:emi|debit|autopay)|traded\\s+value|request\\s+to\\s+pay)\\b",
         RegexOption.IGNORE_CASE
     )
     private val paidDebitedReceivedRegex = Regex("\\b(paid|debited|received)\\b", RegexOption.IGNORE_CASE)
@@ -633,7 +637,13 @@ object SmsIntelligenceEngine {
             }
         }
 
-        if (!isOutgoing && !isPurePromoOffer && !isBillNoticeOnly && (isDebit || isCredit)) {
+        val isNonCompletedTxn = nonCompletedTxnRegex.containsMatchIn(body)
+        // Exclude OTP authorization prompts (the real debit SMS arrives separately), failed/mandate notices, and human chats
+        val isEligibleTxnSender = senderKind != SenderKind.PERSONAL_NUMBER || isKnownBank
+
+        if (!isOutgoing && isEligibleTxnSender && otp == null && !isPurePromoOffer &&
+            !isBillNoticeOnly && !isNonCompletedTxn && (isDebit || isCredit)
+        ) {
             val amt = amountRegex.find(body)?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull()
             if (amt != null && amt > 0.0) {
                 txnType = if (isDebit && !isCredit) "DEBIT" else if (isCredit && !isDebit) "CREDIT" else "DEBIT"

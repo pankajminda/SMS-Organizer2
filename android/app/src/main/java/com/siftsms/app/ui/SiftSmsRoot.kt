@@ -324,27 +324,7 @@ fun SiftSmsRoot(
                         BadgedBox(
                             badge = {
                                 if (totalUnreadCount > 0) {
-                                    val badgeText = if (totalUnreadCount > 99) "99+" else "$totalUnreadCount"
-                                    val badgeSize = if (badgeText.length >= 3) 20.dp else 17.dp
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(badgeSize)
-                                    ) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier.fillMaxSize()
-                                        ) {
-                                            Text(
-                                                text = badgeText,
-                                                color = MaterialTheme.colorScheme.onPrimary,
-                                                fontSize = if (badgeText.length >= 3) 7.5.sp else 9.sp,
-                                                fontWeight = FontWeight.Normal,
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
-                                        }
-                                    }
+                                    UnreadCountBadge(count = totalUnreadCount, compact = true)
                                 }
                             }
                         ) {
