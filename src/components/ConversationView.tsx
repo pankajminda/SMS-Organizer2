@@ -151,37 +151,46 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full bg-slate-50/60 dark:bg-[#0B1117]">
+    <div className="flex flex-col h-full bg-white dark:bg-[#131314]">
       {/* Sticky Conversation Header */}
-      <header className="sticky top-0 z-20 flex items-center justify-between gap-3 px-3 sm:px-5 h-16 bg-white/95 dark:bg-[#0F161E]/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 shrink-0">
+      <header className="sticky top-0 z-20 flex items-center justify-between gap-3 px-3 sm:px-5 h-16 bg-[#F6F8FC]/95 dark:bg-[#1E1F20]/95 backdrop-blur-md border-b border-[#E0E2E0] dark:border-[#3C4043] shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="lg:hidden min-h-[44px] min-w-[44px] -ml-1 flex items-center justify-center rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="lg:hidden min-h-[44px] min-w-[44px] -ml-1 flex items-center justify-center rounded-full text-[#5F6368] dark:text-[#9AA0A6] hover:bg-[#E8EAED] dark:hover:bg-[#2D2F31]"
             aria-label="Back to inbox"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
 
           <div
-            className={`w-10 h-10 rounded-2xl flex items-center justify-center text-sm font-semibold shrink-0 ${thread.meta.avatarTone}`}
+            className={`w-10 h-10 rounded-full overflow-hidden flex items-center justify-center text-sm font-medium shrink-0 ${thread.meta.avatarTone}`}
           >
-            {thread.meta.senderName.slice(0, 2).toUpperCase()}
+            {thread.meta.avatarUrl ? (
+              <img
+                src={thread.meta.avatarUrl}
+                alt={thread.meta.senderName}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              thread.meta.senderName.slice(0, 2).toUpperCase()
+            )}
           </div>
 
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-50 truncate">
+              <h2 className="text-sm sm:text-base font-medium text-[#1F1F1F] dark:text-[#E3E3E3] truncate">
                 {thread.meta.senderName}
               </h2>
               {thread.meta.blocked && (
-                <span className="text-xs font-medium text-rose-600 dark:text-rose-400 shrink-0">
+                <span className="text-xs font-normal text-[#D93025] dark:text-[#F28B82] shrink-0">
                   · Blocked
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 truncate">
+            <div className="flex items-center gap-1.5 text-xs text-[#5F6368] dark:text-[#9AA0A6] truncate">
               <span className="font-mono text-[11px] truncate">{thread.meta.senderId}</span>
               <span aria-hidden="true">·</span>
               <label className="sr-only" htmlFor="thread-category-select">

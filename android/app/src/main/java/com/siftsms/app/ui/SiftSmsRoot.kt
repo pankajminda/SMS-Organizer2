@@ -13,29 +13,30 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.Archive
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DriveFileMove
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Forum
-import androidx.compose.material.icons.filled.LocalOffer
-import androidx.compose.material.icons.filled.MarkEmailRead
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Unarchive
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.DriveFileMove
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.LocalOffer
+import androidx.compose.material.icons.outlined.MarkEmailRead
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,6 +59,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -252,7 +254,7 @@ fun SiftSmsRoot(
     val navColors = NavigationBarItemDefaults.colors(
         selectedIconColor = MaterialTheme.colorScheme.primary,
         selectedTextColor = MaterialTheme.colorScheme.primary,
-        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+        indicatorColor = Color.Transparent,
         unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
     )
@@ -293,13 +295,18 @@ fun SiftSmsRoot(
             if (activeTab == BottomTab.INBOX && !isSelectionMode) {
                 FloatingActionButton(
                     onClick = { showComposeScreen = true },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    shape = RoundedCornerShape(16.dp)
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    shape = RoundedCornerShape(16.dp),
+                    elevation = FloatingActionButtonDefaults.elevation(
+                        defaultElevation = 2.dp,
+                        pressedElevation = 4.dp
+                    )
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Edit,
-                        contentDescription = "New SMS"
+                        imageVector = Icons.Outlined.Edit,
+                        contentDescription = "New SMS",
+                        modifier = Modifier.size(21.dp)
                     )
                 }
             }
@@ -317,20 +324,35 @@ fun SiftSmsRoot(
                         BadgedBox(
                             badge = {
                                 if (totalUnreadCount > 0) {
-                                    Badge(
-                                        containerColor = MaterialTheme.colorScheme.primary,
-                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    val badgeText = if (totalUnreadCount > 99) "99+" else "$totalUnreadCount"
+                                    val badgeSize = if (badgeText.length >= 3) 20.dp else 17.dp
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(badgeSize)
                                     ) {
-                                        Text(
-                                            text = if (totalUnreadCount > 99) "99+" else "$totalUnreadCount",
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.fillMaxSize()
+                                        ) {
+                                            Text(
+                                                text = badgeText,
+                                                color = MaterialTheme.colorScheme.onPrimary,
+                                                fontSize = if (badgeText.length >= 3) 7.5.sp else 9.sp,
+                                                fontWeight = FontWeight.Normal,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
                                     }
                                 }
                             }
                         ) {
-                            Icon(Icons.Filled.Forum, contentDescription = "Messages")
+                            Icon(
+                                imageVector = Icons.Outlined.Forum,
+                                contentDescription = "Messages",
+                                modifier = Modifier.size(22.dp)
+                            )
                         }
                     },
                     label = {
@@ -340,7 +362,7 @@ fun SiftSmsRoot(
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis,
                             fontSize = 11.sp,
-                            fontWeight = if (activeTab == BottomTab.INBOX) FontWeight.SemiBold else FontWeight.Medium
+                            fontWeight = if (activeTab == BottomTab.INBOX) FontWeight.Medium else FontWeight.Normal
                         )
                     }
                 )
@@ -351,7 +373,13 @@ fun SiftSmsRoot(
                         activeTab = BottomTab.FINANCE
                     },
                     colors = navColors,
-                    icon = { Icon(Icons.Filled.AccountBalanceWallet, contentDescription = "Finance") },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Outlined.AccountBalanceWallet,
+                            contentDescription = "Finance",
+                            modifier = Modifier.size(22.dp)
+                        )
+                    },
                     label = {
                         Text(
                             text = "Finance",
@@ -359,7 +387,7 @@ fun SiftSmsRoot(
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis,
                             fontSize = 11.sp,
-                            fontWeight = if (activeTab == BottomTab.FINANCE) FontWeight.SemiBold else FontWeight.Medium
+                            fontWeight = if (activeTab == BottomTab.FINANCE) FontWeight.Medium else FontWeight.Normal
                         )
                     }
                 )
@@ -370,7 +398,13 @@ fun SiftSmsRoot(
                         activeTab = BottomTab.REMINDERS
                     },
                     colors = navColors,
-                    icon = { Icon(Icons.Filled.CalendarMonth, contentDescription = "Reminders") },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Outlined.CalendarMonth,
+                            contentDescription = "Reminders",
+                            modifier = Modifier.size(22.dp)
+                        )
+                    },
                     label = {
                         Text(
                             text = "Reminders",
@@ -378,7 +412,7 @@ fun SiftSmsRoot(
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis,
                             fontSize = 11.sp,
-                            fontWeight = if (activeTab == BottomTab.REMINDERS) FontWeight.SemiBold else FontWeight.Medium
+                            fontWeight = if (activeTab == BottomTab.REMINDERS) FontWeight.Medium else FontWeight.Normal
                         )
                     }
                 )
@@ -389,7 +423,13 @@ fun SiftSmsRoot(
                         activeTab = BottomTab.OFFERS
                     },
                     colors = navColors,
-                    icon = { Icon(Icons.Filled.LocalOffer, contentDescription = "Offers") },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Outlined.LocalOffer,
+                            contentDescription = "Offers",
+                            modifier = Modifier.size(22.dp)
+                        )
+                    },
                     label = {
                         Text(
                             text = "Offers",
@@ -397,7 +437,7 @@ fun SiftSmsRoot(
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis,
                             fontSize = 11.sp,
-                            fontWeight = if (activeTab == BottomTab.OFFERS) FontWeight.SemiBold else FontWeight.Medium
+                            fontWeight = if (activeTab == BottomTab.OFFERS) FontWeight.Medium else FontWeight.Normal
                         )
                     }
                 )
@@ -498,9 +538,9 @@ private fun CompactAppHeader(
             ) {
                 Text(
                     text = "SMS Organizer2",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -515,7 +555,7 @@ private fun CompactAppHeader(
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                             modifier = Modifier.height(32.dp)
                         ) {
-                            Text("Set Default", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Set Default", fontSize = 12.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                     IconButton(
@@ -523,10 +563,10 @@ private fun CompactAppHeader(
                         modifier = Modifier.size(34.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Refresh,
+                            imageVector = Icons.Outlined.Refresh,
                             contentDescription = "Refresh SMS",
                             modifier = Modifier.size(19.dp),
-                            tint = MaterialTheme.colorScheme.primary
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     IconButton(
@@ -534,10 +574,10 @@ private fun CompactAppHeader(
                         modifier = Modifier.size(34.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Settings,
+                            imageVector = Icons.Outlined.Settings,
                             contentDescription = "Rules and Settings",
                             modifier = Modifier.size(19.dp),
-                            tint = MaterialTheme.colorScheme.primary
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -560,83 +600,86 @@ private fun SelectionActionBar(
     var showMoveMenu by remember { mutableStateOf(false) }
 
     Surface(
-        color = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
-        tonalElevation = 2.dp
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 1.dp
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .height(46.dp)
-                .padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClearSelection) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = "Exit selection",
-                        tint = MaterialTheme.colorScheme.onPrimary
-                    )
-                }
-                Text(
-                    text = "$count selected",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onPrimary
-                )
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onMarkRead) {
-                    Icon(
-                        imageVector = Icons.Filled.MarkEmailRead,
-                        contentDescription = "Mark read",
-                        tint = MaterialTheme.colorScheme.onPrimary
-                    )
-                }
-                IconButton(onClick = onToggleArchive) {
-                    Icon(
-                        imageVector = if (allArchived) Icons.Filled.Unarchive else Icons.Filled.Archive,
-                        contentDescription = if (allArchived) "Unarchive" else "Archive",
-                        tint = MaterialTheme.colorScheme.onPrimary
-                    )
-                }
-                Box {
-                    IconButton(onClick = { showMoveMenu = true }) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .height(46.dp)
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onClearSelection) {
                         Icon(
-                            imageVector = Icons.Filled.DriveFileMove,
-                            contentDescription = "Move category",
-                            tint = MaterialTheme.colorScheme.onPrimary
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "Exit selection",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    DropdownMenu(
-                        expanded = showMoveMenu,
-                        onDismissRequest = { showMoveMenu = false }
-                    ) {
-                        SmsCategory.entries.forEach { cat ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text("Move to ${cat.name.lowercase().replaceFirstChar { it.uppercase() }}")
-                                },
-                                onClick = {
-                                    showMoveMenu = false
-                                    onMoveCategory(cat)
-                                }
-                            )
-                        }
-                    }
-                }
-                IconButton(onClick = onDeleteClick) {
-                    Icon(
-                        imageVector = Icons.Filled.Delete,
-                        contentDescription = "Delete selected",
-                        tint = MaterialTheme.colorScheme.onPrimary
+                    Text(
+                        text = "$count selected",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onMarkRead) {
+                        Icon(
+                            imageVector = Icons.Outlined.MarkEmailRead,
+                            contentDescription = "Mark read",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(onClick = onToggleArchive) {
+                        Icon(
+                            imageVector = if (allArchived) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
+                            contentDescription = if (allArchived) "Unarchive" else "Archive",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Box {
+                        IconButton(onClick = { showMoveMenu = true }) {
+                            Icon(
+                                imageVector = Icons.Outlined.DriveFileMove,
+                                contentDescription = "Move category",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showMoveMenu,
+                            onDismissRequest = { showMoveMenu = false }
+                        ) {
+                            SmsCategory.entries.forEach { cat ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text("Move to ${cat.name.lowercase().replaceFirstChar { it.uppercase() }}")
+                                    },
+                                    onClick = {
+                                        showMoveMenu = false
+                                        onMoveCategory(cat)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    IconButton(onClick = onDeleteClick) {
+                        Icon(
+                            imageVector = Icons.Outlined.Delete,
+                            contentDescription = "Delete selected",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
         }
     }
 }

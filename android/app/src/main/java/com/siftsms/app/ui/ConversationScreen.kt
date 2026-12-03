@@ -21,21 +21,21 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Archive
-import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.NotificationsOff
-import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Unarchive
+import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -178,7 +178,7 @@ internal fun ConversationScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.SelectAll,
+                            imageVector = Icons.Outlined.SelectAll,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
@@ -205,7 +205,7 @@ internal fun ConversationScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.ContentCopy,
+                            imageVector = Icons.Outlined.ContentCopy,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
@@ -248,7 +248,7 @@ internal fun ConversationScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Delete,
+                            imageVector = Icons.Outlined.Delete,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(20.dp)
@@ -291,29 +291,45 @@ internal fun ConversationScreen(
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(
+                            Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "Back",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 },
                 title = {
-                    Column {
-                        Text(
-                            text = thread.displayName,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ContactAvatar(
+                            displayName = thread.displayName,
+                            photoUri = thread.photoUri,
+                            size = 34.dp,
+                            fontSize = 12.sp
                         )
-                        Text(
-                            text = "${thread.rawAddress} · ${thread.category.name.lowercase().replaceFirstChar { it.uppercase() }}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        Column {
+                            Text(
+                                text = thread.displayName,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${thread.rawAddress} · ${thread.category.name.lowercase().replaceFirstChar { it.uppercase() }}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Normal,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 },
                 actions = {
                     IconButton(onClick = onTogglePin) {
                         Icon(
-                            imageVector = Icons.Filled.PushPin,
+                            imageVector = Icons.Outlined.PushPin,
                             contentDescription = if (thread.pinned) "Unpin thread" else "Pin thread",
                             tint = if (thread.pinned) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant
@@ -321,7 +337,11 @@ internal fun ConversationScreen(
                     }
                     Box {
                         IconButton(onClick = { showOverflowMenu = true }) {
-                            Icon(Icons.Filled.MoreVert, contentDescription = "More options")
+                            Icon(
+                                Icons.Outlined.MoreVert,
+                                contentDescription = "More options",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         DropdownMenu(
                             expanded = showOverflowMenu,
@@ -329,7 +349,7 @@ internal fun ConversationScreen(
                         ) {
                             DropdownMenuItem(
                                 text = { Text(if (thread.pinned) "Unpin conversation" else "Pin conversation") },
-                                leadingIcon = { Icon(Icons.Filled.PushPin, contentDescription = null) },
+                                leadingIcon = { Icon(Icons.Outlined.PushPin, contentDescription = null) },
                                 onClick = {
                                     showOverflowMenu = false
                                     onTogglePin()
@@ -339,7 +359,7 @@ internal fun ConversationScreen(
                                 text = { Text(if (thread.muted) "Unmute notifications" else "Mute notifications") },
                                 leadingIcon = {
                                     Icon(
-                                        if (thread.muted) Icons.Filled.Notifications else Icons.Filled.NotificationsOff,
+                                        if (thread.muted) Icons.Outlined.Notifications else Icons.Outlined.NotificationsOff,
                                         contentDescription = null
                                     )
                                 },
@@ -352,7 +372,7 @@ internal fun ConversationScreen(
                                 text = { Text(if (thread.archived) "Unarchive" else "Archive") },
                                 leadingIcon = {
                                     Icon(
-                                        if (thread.archived) Icons.Filled.Unarchive else Icons.Filled.Archive,
+                                        if (thread.archived) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
                                         contentDescription = null
                                     )
                                 },
@@ -363,7 +383,7 @@ internal fun ConversationScreen(
                             )
                             DropdownMenuItem(
                                 text = { Text(if (thread.blocked) "Unblock sender" else "Block & Report Spam") },
-                                leadingIcon = { Icon(Icons.Filled.Block, contentDescription = null) },
+                                leadingIcon = { Icon(Icons.Outlined.Block, contentDescription = null) },
                                 onClick = {
                                     showOverflowMenu = false
                                     onToggleBlock()
@@ -379,7 +399,7 @@ internal fun ConversationScreen(
                                 },
                                 leadingIcon = {
                                     Icon(
-                                        Icons.Filled.Delete,
+                                        Icons.Outlined.Delete,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.error
                                     )
@@ -477,7 +497,7 @@ internal fun ConversationScreen(
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                                     ) {
                                         Icon(
-                                            Icons.Filled.ContentCopy,
+                                            Icons.Outlined.ContentCopy,
                                             contentDescription = null,
                                             modifier = Modifier.size(16.dp)
                                         )
@@ -570,7 +590,11 @@ internal fun ConversationScreen(
                             }
                         }
                     ) {
-                        Icon(Icons.Filled.Schedule, contentDescription = "Schedule 1 hour later")
+                        Icon(
+                            Icons.Outlined.Schedule,
+                            contentDescription = "Schedule 1 hour later",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
 
                     IconButton(
@@ -581,7 +605,11 @@ internal fun ConversationScreen(
                             }
                         }
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send SMS")
+                        Icon(
+                            Icons.AutoMirrored.Outlined.Send,
+                            contentDescription = "Send SMS",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             }

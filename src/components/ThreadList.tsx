@@ -175,9 +175,9 @@ export const ThreadList: React.FC<ThreadListProps> = ({
   }, [showHeaderMenu]);
 
   return (
-    <div className="flex flex-col h-full bg-white dark:bg-[#0F161E] border-r border-slate-200 dark:border-slate-800/90">
+    <div className="flex flex-col h-full bg-white dark:bg-[#131314] border-r border-[#E0E2E0] dark:border-[#3C4043]">
       {/* Top Search & Action Header */}
-      <div className="px-4 pt-4 pb-3 border-b border-slate-200/80 dark:border-slate-800/80 space-y-3">
+      <div className="px-4 pt-4 pb-3 border-b border-[#E0E2E0] dark:border-[#3C4043] bg-[#F6F8FC] dark:bg-[#1E1F20] space-y-3">
         {isSelecting ? (
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2 min-h-[44px]">
@@ -185,12 +185,12 @@ export const ThreadList: React.FC<ThreadListProps> = ({
                 <button
                   type="button"
                   onClick={onClearSelection}
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-[#5F6368] dark:text-[#9AA0A6] hover:bg-[#E8EAED] dark:hover:bg-[#2D2F31] transition-colors"
                   aria-label="Clear selection"
                 >
                   <X className="w-5 h-5" />
                 </button>
-                <span className="text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                <span className="text-sm font-medium tabular-nums text-[#1F1F1F] dark:text-[#E3E3E3]">
                   {selectedIds.size} selected
                 </span>
               </div>
@@ -200,7 +200,7 @@ export const ThreadList: React.FC<ThreadListProps> = ({
                   onClick={onBatchMarkRead}
                   title="Mark selected as read"
                   aria-label="Mark selected as read"
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-[#5F6368] dark:text-[#9AA0A6] hover:bg-[#E8EAED] dark:hover:bg-[#2D2F31] transition-colors"
                 >
                   <MailOpen className="w-4 h-4" />
                 </button>
@@ -209,7 +209,7 @@ export const ThreadList: React.FC<ThreadListProps> = ({
                   onClick={onBatchArchive}
                   title="Archive selected"
                   aria-label="Archive selected"
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-[#5F6368] dark:text-[#9AA0A6] hover:bg-[#E8EAED] dark:hover:bg-[#2D2F31] transition-colors"
                 >
                   <Archive className="w-4 h-4" />
                 </button>
@@ -218,7 +218,7 @@ export const ThreadList: React.FC<ThreadListProps> = ({
                   onClick={() => onBatchMoveCategory('spam')}
                   title="Move to Spam"
                   aria-label="Move to Spam"
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-[#5F6368] dark:text-[#9AA0A6] hover:bg-[#E8EAED] dark:hover:bg-[#2D2F31] transition-colors"
                 >
                   <ShieldAlert className="w-4 h-4" />
                 </button>
@@ -227,7 +227,7 @@ export const ThreadList: React.FC<ThreadListProps> = ({
                   onClick={onBatchDelete}
                   title="Delete selected"
                   aria-label="Delete selected"
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-[#D93025] dark:text-[#F28B82] hover:bg-[#FCE8E6] dark:hover:bg-[#8C1D18]/40 transition-colors"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -235,14 +235,14 @@ export const ThreadList: React.FC<ThreadListProps> = ({
             </div>
 
             {unreadThreadsCount > 0 && (
-              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-blue-50/80 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-900/60">
-                <span className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[#EAF1FB] dark:bg-[#282A2C] border border-[#D3E3FD] dark:border-[#3C4043]">
+                <span className="text-xs text-[#5F6368] dark:text-[#9AA0A6] tabular-nums">
                   {unreadThreadsCount} unread {unreadThreadsCount === 1 ? 'thread' : 'threads'} in view
                 </span>
                 <button
                   type="button"
                   onClick={onMarkAllRead}
-                  className="min-h-[32px] px-2.5 rounded-lg text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100/80 dark:hover:bg-blue-900/50 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  className="min-h-[32px] px-2.5 rounded-lg text-xs font-medium text-[#1A73E8] dark:text-[#8AB4F8] hover:bg-[#D3E3FD]/70 dark:hover:bg-[#3C4043] transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
                 >
                   <CheckCheck className="w-3.5 h-3.5" />
                   <span>Mark all as read</span>
@@ -253,7 +253,7 @@ export const ThreadList: React.FC<ThreadListProps> = ({
         ) : (
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-50">
+              <h1 className="text-xl font-medium tracking-tight text-[#1F1F1F] dark:text-[#E3E3E3]">
                 Messages
               </h1>
             </div>
@@ -261,7 +261,7 @@ export const ThreadList: React.FC<ThreadListProps> = ({
               <button
                 type="button"
                 onClick={onOpenSimulator}
-                className="min-h-[40px] px-3 rounded-xl text-xs font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                className="min-h-[38px] px-3 rounded-xl text-xs font-medium text-[#1A73E8] dark:text-[#8AB4F8] bg-[#EAF1FB] dark:bg-[#282A2C] hover:bg-[#D3E3FD] dark:hover:bg-[#3C4043] transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Test SMS</span>
@@ -269,7 +269,7 @@ export const ThreadList: React.FC<ThreadListProps> = ({
               <button
                 type="button"
                 onClick={onOpenCompose}
-                className="min-h-[40px] px-3.5 rounded-xl text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-400 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                className="min-h-[38px] px-3.5 rounded-xl text-xs font-medium text-[#5F6368] dark:text-[#C4C7C5] bg-[#E8EAED] hover:bg-[#DADCE0] dark:bg-[#2D2F31] dark:hover:bg-[#3C4043] transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
               >
                 <Plus className="w-4 h-4" />
                 <span>New</span>
@@ -282,14 +282,14 @@ export const ThreadList: React.FC<ThreadListProps> = ({
                   aria-expanded={showHeaderMenu}
                   aria-haspopup="menu"
                   title="More actions"
-                  className="min-h-[40px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full text-[#5F6368] dark:text-[#9AA0A6] hover:bg-[#E8EAED] dark:hover:bg-[#2D2F31] transition-colors"
                 >
                   <MoreVertical className="w-4 h-4" />
                 </button>
                 {showHeaderMenu && (
                   <div
                     role="menu"
-                    className="absolute right-0 top-full mt-1.5 w-52 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-lg py-1.5 z-40"
+                    className="absolute right-0 top-full mt-1.5 w-52 rounded-xl bg-white dark:bg-[#1E1F20] border border-[#E0E2E0] dark:border-[#3C4043] shadow-lg py-1.5 z-40"
                   >
                     <button
                       type="button"
@@ -299,15 +299,15 @@ export const ThreadList: React.FC<ThreadListProps> = ({
                         onMarkAllRead();
                         setShowHeaderMenu(false);
                       }}
-                      className="w-full px-3.5 py-2.5 text-left text-xs font-medium flex items-center justify-between gap-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-45 disabled:pointer-events-none transition-colors"
+                      className="w-full px-3.5 py-2.5 text-left text-xs font-normal flex items-center justify-between gap-2 text-[#1F1F1F] dark:text-[#E3E3E3] hover:bg-[#F1F3F4] dark:hover:bg-[#2D2F31] disabled:opacity-45 disabled:pointer-events-none transition-colors"
                     >
                       <span className="flex items-center gap-2">
-                        <CheckCheck className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                        <CheckCheck className="w-4 h-4 text-[#1A73E8] dark:text-[#8AB4F8]" />
                         <span>Mark all as read</span>
                       </span>
                       {unreadThreadsCount > 0 && (
-                        <span className="font-mono text-[11px] tabular-nums text-blue-600 dark:text-blue-400 font-semibold">
-                          {unreadThreadsCount}
+                        <span className="w-[19px] h-[19px] rounded-full bg-[#1A73E8] dark:bg-[#8AB4F8] text-white dark:text-[#041E49] text-[10px] font-normal tabular-nums flex items-center justify-center">
+                          {unreadThreadsCount > 99 ? '99+' : unreadThreadsCount}
                         </span>
                       )}
                     </button>
@@ -319,21 +319,21 @@ export const ThreadList: React.FC<ThreadListProps> = ({
         )}
 
         {/* Search Input + Unread Toggle */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-[#5F6368] dark:text-[#9AA0A6] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Search senders, OTPs, PNRs, amounts..."
-              className="w-full h-11 pl-10 pr-9 rounded-xl bg-slate-100 dark:bg-slate-800/80 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/40 transition-shadow"
+              className="w-full h-10 pl-10 pr-9 rounded-full bg-[#EAF1FB] dark:bg-[#282A2C] text-sm text-[#1F1F1F] dark:text-[#E3E3E3] placeholder:text-[#5F6368] dark:placeholder:text-[#9AA0A6] focus:outline-none focus:ring-2 focus:ring-[#1A73E8]/35 transition-shadow"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => onSearchChange('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-[#5F6368] hover:text-[#1F1F1F] dark:text-[#9AA0A6] dark:hover:text-[#E3E3E3]"
                 aria-label="Clear search"
               >
                 <X className="w-3.5 h-3.5" />
@@ -342,20 +342,31 @@ export const ThreadList: React.FC<ThreadListProps> = ({
           </div>
           <button
             type="button"
+            role="switch"
+            aria-checked={unreadOnly}
             onClick={onToggleUnreadOnly}
-            className={`h-11 px-3.5 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
-              unreadOnly
-                ? 'bg-slate-900 text-white border-slate-900 dark:bg-slate-100 dark:text-slate-950 dark:border-slate-100'
-                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
-            }`}
+            className="min-h-[40px] px-1.5 rounded-full flex items-center gap-2 text-xs font-normal text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] transition-colors whitespace-nowrap shrink-0"
           >
-            Unread
+            <span className={unreadOnly ? 'text-[#1A73E8] dark:text-[#8AB4F8]' : ''}>Unread</span>
+            <span
+              className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
+                unreadOnly
+                  ? 'bg-[#1A73E8] dark:bg-[#8AB4F8]'
+                  : 'bg-[#DADCE0] dark:bg-[#3C4043]'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition-transform ${
+                  unreadOnly ? 'translate-x-[18px]' : 'translate-x-[2px]'
+                }`}
+              />
+            </span>
           </button>
         </div>
 
         {/* Category Filter Tabs */}
         <div
-          className="flex items-center gap-1 overflow-x-auto pb-0.5 -mx-1 px-1 sift-scroll"
+          className="flex items-center gap-1.5 overflow-x-auto pb-0.5 -mx-1 px-1 sift-scroll"
           role="tablist"
           aria-label="SMS Categories"
         >
@@ -369,17 +380,17 @@ export const ThreadList: React.FC<ThreadListProps> = ({
                 role="tab"
                 aria-selected={active}
                 onClick={() => onFilterChange(tab.id)}
-                className={`min-h-[38px] px-3 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                className={`min-h-[34px] px-3 rounded-lg text-xs transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 border ${
                   active
-                    ? 'bg-blue-600 text-white dark:bg-blue-500 dark:text-white'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
+                    ? 'bg-[#D3E3FD] text-[#041E49] border-transparent font-medium dark:bg-[#0842A0] dark:text-[#D3E3FD]'
+                    : 'bg-white dark:bg-[#131314] text-[#5F6368] dark:text-[#9AA0A6] border-[#E0E2E0] dark:border-[#3C4043] hover:bg-[#F1F3F4] dark:hover:bg-[#282A2C] font-normal'
                 }`}
               >
                 <span>{tab.label}</span>
                 {count > 0 && (
                   <span
-                    className={`tabular-nums text-[11px] ${
-                      active ? 'text-blue-100 dark:text-blue-100' : 'text-slate-400 dark:text-slate-500'
+                    className={`tabular-nums text-[11px] font-normal ${
+                      active ? 'text-[#041E49]/75 dark:text-[#D3E3FD]/80' : 'text-[#5F6368]/75 dark:text-[#9AA0A6]/75'
                     }`}
                   >
                     {count}
@@ -466,8 +477,8 @@ export const ThreadList: React.FC<ThreadListProps> = ({
                 key={thread.meta.threadId}
                 className={`group relative flex items-start gap-3 px-4 py-3.5 transition-colors cursor-pointer ${
                   isActive
-                    ? 'bg-blue-50/70 dark:bg-blue-950/35'
-                    : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                    ? 'bg-[#EAF1FB]/75 dark:bg-[#0842A0]/30'
+                    : 'hover:bg-[#F6F8FC] dark:hover:bg-[#1E1F20]'
                 }`}
                 onClick={() => {
                   if (isSelecting) {
@@ -477,7 +488,7 @@ export const ThreadList: React.FC<ThreadListProps> = ({
                   }
                 }}
               >
-                {/* Avatar / Multi-Select Trigger */}
+                {/* Circular Avatar / Contact Photo / Multi-Select Trigger */}
                 <button
                   type="button"
                   onClick={(e) => {
@@ -485,14 +496,21 @@ export const ThreadList: React.FC<ThreadListProps> = ({
                     onToggleSelectId(thread.meta.threadId);
                   }}
                   aria-label={isChecked ? `Deselect ${thread.meta.senderName}` : `Select ${thread.meta.senderName}`}
-                  className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 text-sm font-semibold transition-transform active:scale-95 ${
+                  className={`w-10 h-10 rounded-full overflow-hidden flex items-center justify-center shrink-0 text-sm font-medium transition-transform active:scale-95 ${
                     isChecked
-                      ? 'bg-blue-600 text-white dark:bg-blue-500 dark:text-white'
+                      ? 'bg-[#1A73E8] text-white dark:bg-[#8AB4F8] dark:text-[#041E49]'
                       : thread.meta.avatarTone
                   }`}
                 >
                   {isChecked ? (
                     <Check className="w-5 h-5" />
+                  ) : thread.meta.avatarUrl ? (
+                    <img
+                      src={thread.meta.avatarUrl}
+                      alt={thread.meta.senderName}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
                   ) : (
                     <span>{getInitials(thread.meta.senderName)}</span>
                   )}
@@ -505,57 +523,70 @@ export const ThreadList: React.FC<ThreadListProps> = ({
                       <span
                         className={`text-sm truncate ${
                           isUnread
-                            ? 'font-bold text-slate-950 dark:text-white'
-                            : 'font-semibold text-slate-800 dark:text-slate-200'
+                            ? 'font-medium text-[#1F1F1F] dark:text-[#E3E3E3]'
+                            : 'font-normal text-[#3C4043] dark:text-[#C4C7C5]'
                         }`}
                       >
                         {renderHighlightedText(thread.meta.senderName, searchTerms)}
                       </span>
                       {thread.meta.pinned && (
-                        <Pin className="w-3 h-3 text-slate-400 shrink-0" aria-label="Pinned" />
+                        <Pin className="w-3 h-3 text-[#5F6368] dark:text-[#9AA0A6] shrink-0" aria-label="Pinned" />
                       )}
                       {thread.meta.muted && (
-                        <BellOff className="w-3 h-3 text-slate-400 shrink-0" aria-label="Muted" />
+                        <BellOff className="w-3 h-3 text-[#5F6368] dark:text-[#9AA0A6] shrink-0" aria-label="Muted" />
                       )}
                       {thread.hasStarred && (
                         <Star className="w-3 h-3 text-amber-500 fill-amber-500 shrink-0" aria-label="Starred" />
                       )}
                     </div>
                     <span
-                      className={`text-xs tabular-nums shrink-0 ${
+                      className={`text-xs font-normal tabular-nums shrink-0 ${
                         isUnread
-                          ? 'font-semibold text-blue-600 dark:text-blue-400'
-                          : 'text-slate-500 dark:text-slate-400'
+                          ? 'text-[#1A73E8] dark:text-[#8AB4F8]'
+                          : 'text-[#5F6368] dark:text-[#9AA0A6]'
                       }`}
                     >
                       {formatRelativeTime(matchedMessage.timestamp)}
                     </span>
                   </div>
 
-                  {/* Clean Preview Line with Search Highlighting */}
-                  <p
-                    className={`text-xs leading-relaxed line-clamp-2 ${
-                      isUnread
-                        ? 'font-medium text-slate-800 dark:text-slate-200'
-                        : 'text-slate-500 dark:text-slate-400'
-                    }`}
-                  >
-                    {matchedMessage.direction === 'outgoing' ? 'You: ' : ''}
-                    {renderHighlightedText(previewText, searchTerms)}
-                  </p>
+                  {/* Clean Preview Line + Circular Unread Count Badge */}
+                  <div className="flex items-center gap-2">
+                    <p
+                      className={`text-xs leading-relaxed line-clamp-2 flex-1 ${
+                        isUnread
+                          ? 'font-medium text-[#1F1F1F] dark:text-[#E3E3E3]'
+                          : 'font-normal text-[#5F6368] dark:text-[#9AA0A6]'
+                      }`}
+                    >
+                      {matchedMessage.direction === 'outgoing' ? 'You: ' : ''}
+                      {renderHighlightedText(previewText, searchTerms)}
+                    </p>
+                    {isUnread && (
+                      <span
+                        className={`${
+                          thread.unreadCount > 99
+                            ? 'w-[22px] h-[22px] text-[8.5px]'
+                            : 'w-[19px] h-[19px] text-[10px]'
+                        } rounded-full bg-[#1A73E8] dark:bg-[#8AB4F8] text-white dark:text-[#041E49] font-normal tabular-nums flex items-center justify-center shrink-0`}
+                      >
+                        {thread.unreadCount > 99 ? '99+' : thread.unreadCount}
+                      </span>
+                    )}
+                  </div>
 
                   {/* Unboxed Metadata Line + Inline Action */}
                   <div className="flex items-center justify-between gap-2 pt-0.5">
-                    <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    <div className="flex items-center gap-1.5 text-[11px] text-[#5F6368] dark:text-[#9AA0A6] truncate">
                       <span>{categoryLabel(thread.category)}</span>
                       {last.transaction && (
                         <>
                           <span aria-hidden="true">·</span>
                           <span
-                            className={`font-mono tabular-nums font-medium ${
+                            className={`font-mono tabular-nums font-normal ${
                               last.transaction.type === 'credit'
-                                ? 'text-emerald-700 dark:text-emerald-400'
-                                : 'text-slate-700 dark:text-slate-300'
+                                ? 'text-[#188038] dark:text-[#81C995]'
+                                : 'text-[#3C4043] dark:text-[#C4C7C5]'
                             }`}
                           >
                             {last.transaction.type === 'credit' ? '+' : '-'}
@@ -571,14 +602,6 @@ export const ThreadList: React.FC<ThreadListProps> = ({
                           </span>
                         </>
                       )}
-                      {isUnread && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-semibold text-blue-600 dark:text-blue-400 tabular-nums">
-                            {thread.unreadCount} unread
-                          </span>
-                        </>
-                      )}
                     </div>
 
                     {hasFreshOtp && last.otp && (
@@ -588,7 +611,7 @@ export const ThreadList: React.FC<ThreadListProps> = ({
                           e.stopPropagation();
                           onCopyOtp(last.otp!.code, last.otp!.service);
                         }}
-                        className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 shrink-0 py-0.5"
+                        className="text-[11px] font-medium text-[#1A73E8] dark:text-[#8AB4F8] hover:underline flex items-center gap-1 shrink-0 py-0.5"
                       >
                         <Copy className="w-3 h-3" />
                         <span className="font-mono tabular-nums">Copy {last.otp.code}</span>

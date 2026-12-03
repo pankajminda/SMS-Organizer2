@@ -15,15 +15,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -100,19 +101,19 @@ fun ComposeSmsScreen(
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.primary,
-                    navigationIconContentColor = MaterialTheme.colorScheme.primary
+                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
                     }
                 },
                 title = {
                     Text(
                         text = "New Message",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.Medium
                     )
                 }
             )
@@ -174,7 +175,7 @@ fun ComposeSmsScreen(
                                         modifier = Modifier.size(28.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Filled.Close,
+                                            imageVector = Icons.Outlined.Close,
                                             contentDescription = "Change recipient",
                                             modifier = Modifier.size(16.dp),
                                             tint = MaterialTheme.colorScheme.onPrimaryContainer
@@ -201,7 +202,7 @@ fun ComposeSmsScreen(
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Icon(
-                                    imageVector = Icons.Filled.Search,
+                                    imageVector = Icons.Outlined.Search,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -238,7 +239,7 @@ fun ComposeSmsScreen(
                                         modifier = Modifier.size(26.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Filled.Close,
+                                            imageVector = Icons.Outlined.Close,
                                             contentDescription = "Clear recipient",
                                             modifier = Modifier.size(15.dp),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -259,23 +260,12 @@ fun ComposeSmsScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        val avatarColor = remember(selectedContact!!.name) {
-                            pickSenderAvatarColor(selectedContact!!.name)
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = avatarColor,
-                            modifier = Modifier.size(56.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = senderInitials(selectedContact!!.name),
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                            }
-                        }
+                        ContactAvatar(
+                            displayName = selectedContact!!.name,
+                            photoUri = selectedContact!!.photoUri,
+                            size = 56.dp,
+                            fontSize = 18.sp
+                        )
                         Spacer(Modifier.height(10.dp))
                         Text(
                             text = selectedContact!!.name,
@@ -320,13 +310,13 @@ fun ComposeSmsScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Surface(
-                                        shape = RoundedCornerShape(10.dp),
+                                        shape = CircleShape,
                                         color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(34.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
-                                                imageVector = Icons.Filled.Person,
+                                                imageVector = Icons.Outlined.Person,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.onPrimary,
                                                 modifier = Modifier.size(18.dp)
@@ -380,7 +370,6 @@ fun ComposeSmsScreen(
                             )
                         }
                         items(filteredContacts, key = { "${it.name}|${it.phoneNumber}" }) { contact ->
-                            val avatarColor = remember(contact.name) { pickSenderAvatarColor(contact.name) }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -388,32 +377,25 @@ fun ComposeSmsScreen(
                                     .padding(horizontal = 14.dp, vertical = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = avatarColor,
-                                    modifier = Modifier.size(38.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = senderInitials(contact.name),
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = Color.White
-                                        )
-                                    }
-                                }
+                                ContactAvatar(
+                                    displayName = contact.name,
+                                    photoUri = contact.photoUri,
+                                    size = 38.dp,
+                                    fontSize = 13.sp
+                                )
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = contact.name,
                                         style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
+                                        fontWeight = FontWeight.Medium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = contact.phoneNumber,
                                         style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Normal,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -467,7 +449,7 @@ fun ComposeSmsScreen(
                         }
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Schedule,
+                            imageVector = Icons.Outlined.Schedule,
                             contentDescription = "Schedule 1 hour later",
                             tint = if (canSend) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
@@ -483,7 +465,7 @@ fun ComposeSmsScreen(
                         }
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Send,
+                            imageVector = Icons.AutoMirrored.Outlined.Send,
                             contentDescription = "Send SMS",
                             tint = if (canSend) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)

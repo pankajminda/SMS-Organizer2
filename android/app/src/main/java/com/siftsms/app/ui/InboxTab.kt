@@ -1,5 +1,7 @@
 package com.siftsms.app.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,16 +27,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Archive
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.MarkEmailRead
-import androidx.compose.material.icons.filled.MarkEmailUnread
-import androidx.compose.material.icons.filled.NotificationsOff
-import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Unarchive
+import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.MarkEmailRead
+import androidx.compose.material.icons.outlined.MarkEmailUnread
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -55,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -97,7 +100,7 @@ private fun CompactSearchBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                imageVector = Icons.Filled.Search,
+                imageVector = Icons.Outlined.Search,
                 contentDescription = null,
                 modifier = Modifier.size(17.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -134,13 +137,64 @@ private fun CompactSearchBar(
                     modifier = Modifier.size(26.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Close,
+                        imageVector = Icons.Outlined.Close,
                         contentDescription = "Clear search",
                         modifier = Modifier.size(15.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CompactUnreadToggle(
+    checked: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) MaterialTheme.colorScheme.primary
+        else MaterialTheme.colorScheme.surfaceContainerHighest,
+        label = "unreadTrackColor"
+    )
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 16.dp else 2.dp,
+        label = "unreadThumbOffset"
+    )
+
+    Row(
+        modifier = modifier
+            .height(38.dp)
+            .clip(RoundedCornerShape(19.dp))
+            .clickable(role = Role.Switch, onClick = onToggle)
+            .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = "Unread",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Normal,
+            color = if (checked) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Box(
+            modifier = Modifier
+                .width(34.dp)
+                .height(20.dp)
+                .clip(CircleShape)
+                .background(trackColor),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Box(
+                modifier = Modifier
+                    .offset(x = thumbOffset)
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(Color.White)
+            )
         }
     }
 }
@@ -244,37 +298,10 @@ internal fun InboxTab(
                 onQueryChange = onQueryChange,
                 modifier = Modifier.weight(1f)
             )
-            Surface(
-                shape = RoundedCornerShape(19.dp),
-                color = if (unreadOnly) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                modifier = Modifier
-                    .height(38.dp)
-                    .clip(RoundedCornerShape(19.dp))
-                    .clickable { onToggleUnreadOnly() }
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    if (unreadOnly) {
-                        Icon(
-                            imageVector = Icons.Filled.Check,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.onPrimary
-                        )
-                    }
-                    Text(
-                        text = "Unread",
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (unreadOnly) MaterialTheme.colorScheme.onPrimary
-                        else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            CompactUnreadToggle(
+                checked = unreadOnly,
+                onToggle = onToggleUnreadOnly
+            )
         }
 
         LazyRow(
@@ -287,24 +314,24 @@ internal fun InboxTab(
                     selected = isSelected,
                     onClick = { onSelectFilter(f) },
                     modifier = Modifier.height(31.dp),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(8.dp),
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                        containerColor = MaterialTheme.colorScheme.surface,
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        containerColor = MaterialTheme.colorScheme.background,
                         labelColor = MaterialTheme.colorScheme.onSurfaceVariant
                     ),
                     border = FilterChipDefaults.filterChipBorder(
                         enabled = true,
                         selected = isSelected,
                         borderColor = MaterialTheme.colorScheme.outlineVariant,
-                        selectedBorderColor = MaterialTheme.colorScheme.primary
+                        selectedBorderColor = Color.Transparent
                     ),
                     label = {
                         Text(
                             text = f.lowercase().replaceFirstChar { it.uppercase() },
                             fontSize = 12.sp,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
                             maxLines = 1
                         )
                     }
@@ -340,12 +367,6 @@ internal fun InboxTab(
                     val thread = item.thread
                     val currentThread by rememberUpdatedState(thread)
                     val isSelected = thread.normalizedAddress in selectedAddresses
-                    val initials = remember(thread.displayName) {
-                        senderInitials(thread.displayName)
-                    }
-                    val avatarColor = remember(thread.displayName) {
-                        pickSenderAvatarColor(thread.displayName)
-                    }
                     val formattedTime = remember(item.displayTimestamp) {
                         formatShortTime(item.displayTimestamp)
                     }
@@ -400,8 +421,8 @@ internal fun InboxTab(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             Icon(
-                                                imageVector = if (thread.unreadCount > 0) Icons.Filled.MarkEmailRead
-                                                else Icons.Filled.MarkEmailUnread,
+                                                imageVector = if (thread.unreadCount > 0) Icons.Outlined.MarkEmailRead
+                                                else Icons.Outlined.MarkEmailUnread,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.onPrimary
                                             )
@@ -409,7 +430,7 @@ internal fun InboxTab(
                                                 text = if (thread.unreadCount > 0) "Mark Read" else "Mark Unread",
                                                 color = MaterialTheme.colorScheme.onPrimary,
                                                 fontSize = 13.sp,
-                                                fontWeight = FontWeight.SemiBold
+                                                fontWeight = FontWeight.Medium
                                             )
                                         }
                                     }
@@ -422,11 +443,11 @@ internal fun InboxTab(
                                                 text = if (thread.archived) "Unarchive" else "Archive",
                                                 color = MaterialTheme.colorScheme.onTertiary,
                                                 fontSize = 13.sp,
-                                                fontWeight = FontWeight.SemiBold
+                                                fontWeight = FontWeight.Medium
                                             )
                                             Icon(
-                                                imageVector = if (thread.archived) Icons.Filled.Unarchive
-                                                else Icons.Filled.Archive,
+                                                imageVector = if (thread.archived) Icons.Outlined.Unarchive
+                                                else Icons.Outlined.Archive,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.onTertiary
                                             )
@@ -458,33 +479,14 @@ internal fun InboxTab(
                                     .padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.Top
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(13.dp),
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else avatarColor,
-                                    modifier = Modifier
-                                        .padding(top = 2.dp)
-                                        .size(40.dp)
-                                        .clip(RoundedCornerShape(13.dp))
-                                        .clickable { onToggleSelect(thread) }
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        if (isSelected) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Check,
-                                                contentDescription = "Selected",
-                                                tint = MaterialTheme.colorScheme.onPrimary,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        } else {
-                                            Text(
-                                                text = initials,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = Color.White
-                                            )
-                                        }
-                                    }
-                                }
+                                ContactAvatar(
+                                    displayName = thread.displayName,
+                                    photoUri = thread.photoUri,
+                                    isSelected = isSelected,
+                                    size = 40.dp,
+                                    modifier = Modifier.padding(top = 2.dp),
+                                    onClick = { onToggleSelect(thread) }
+                                )
 
                                 Spacer(Modifier.width(12.dp))
 
@@ -501,7 +503,9 @@ internal fun InboxTab(
                                             Text(
                                                 text = highlightedSender,
                                                 style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = if (thread.unreadCount > 0) FontWeight.Bold else FontWeight.SemiBold,
+                                                fontWeight = if (thread.unreadCount > 0) FontWeight.Medium else FontWeight.Normal,
+                                                color = if (thread.unreadCount > 0) MaterialTheme.colorScheme.onSurface
+                                                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.weight(1f, fill = false)
@@ -509,7 +513,7 @@ internal fun InboxTab(
                                             if (thread.pinned) {
                                                 Spacer(Modifier.width(5.dp))
                                                 Icon(
-                                                    Icons.Filled.PushPin,
+                                                    Icons.Outlined.PushPin,
                                                     contentDescription = "Pinned",
                                                     modifier = Modifier.size(13.dp),
                                                     tint = MaterialTheme.colorScheme.primary
@@ -518,7 +522,7 @@ internal fun InboxTab(
                                             if (thread.muted) {
                                                 Spacer(Modifier.width(4.dp))
                                                 Icon(
-                                                    Icons.Filled.NotificationsOff,
+                                                    Icons.Outlined.NotificationsOff,
                                                     contentDescription = "Muted",
                                                     modifier = Modifier.size(13.dp),
                                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -528,7 +532,7 @@ internal fun InboxTab(
                                         Text(
                                             text = formattedTime,
                                             style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = if (thread.unreadCount > 0) FontWeight.SemiBold else FontWeight.Normal,
+                                            fontWeight = FontWeight.Normal,
                                             color = if (thread.unreadCount > 0) MaterialTheme.colorScheme.primary
                                             else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -550,18 +554,27 @@ internal fun InboxTab(
                                             modifier = Modifier.weight(1f)
                                         )
                                         if (thread.unreadCount > 0) {
+                                            val unreadText = if (thread.unreadCount > 99) "99+" else "${thread.unreadCount}"
+                                            val badgeSize = if (unreadText.length >= 3) 21.dp else 18.dp
                                             Spacer(Modifier.width(8.dp))
                                             Surface(
                                                 shape = CircleShape,
-                                                color = MaterialTheme.colorScheme.primary
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(badgeSize)
                                             ) {
-                                                Text(
-                                                    text = if (thread.unreadCount > 99) "99+" else "${thread.unreadCount}",
-                                                    color = MaterialTheme.colorScheme.onPrimary,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                )
+                                                Box(
+                                                    contentAlignment = Alignment.Center,
+                                                    modifier = Modifier.fillMaxSize()
+                                                ) {
+                                                    Text(
+                                                        text = unreadText,
+                                                        color = MaterialTheme.colorScheme.onPrimary,
+                                                        fontSize = if (unreadText.length >= 3) 8.sp else 9.5.sp,
+                                                        fontWeight = FontWeight.Normal,
+                                                        maxLines = 1,
+                                                        softWrap = false
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -586,7 +599,7 @@ internal fun InboxTab(
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Icon(
-                                                    Icons.Filled.ContentCopy,
+                                                    Icons.Outlined.ContentCopy,
                                                     contentDescription = null,
                                                     modifier = Modifier.size(13.dp),
                                                     tint = MaterialTheme.colorScheme.primary
@@ -596,7 +609,7 @@ internal fun InboxTab(
                                                     text = "Copy OTP $latestOtp",
                                                     fontSize = 12.sp,
                                                     fontFamily = FontFamily.Monospace,
-                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontWeight = FontWeight.Medium,
                                                     color = MaterialTheme.colorScheme.primary
                                                 )
                                             }

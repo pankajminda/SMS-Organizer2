@@ -31,13 +31,15 @@ const BANK_SENDER_PATTERNS: Array<{ pattern: RegExp; name: string }> = [
 ];
 
 const AVATAR_TONES = [
-  'bg-blue-600 text-white dark:bg-blue-500',
-  'bg-slate-700 text-white dark:bg-slate-600',
-  'bg-sky-700 text-white dark:bg-sky-600',
-  'bg-amber-700 text-white dark:bg-amber-600',
-  'bg-indigo-700 text-white dark:bg-indigo-600',
-  'bg-rose-700 text-white dark:bg-rose-600',
-  'bg-emerald-700 text-white dark:bg-emerald-600',
+  'bg-[#5C9CE6] text-white',
+  'bg-[#4DB6AC] text-white',
+  'bg-[#7986CB] text-white',
+  'bg-[#E57373] text-white',
+  'bg-[#EB984E] text-white',
+  'bg-[#9575CD] text-white',
+  'bg-[#52B788] text-white',
+  'bg-[#78909C] text-white',
+  'bg-[#F06292] text-white',
 ];
 
 export function pickAvatarTone(seed: string): string {

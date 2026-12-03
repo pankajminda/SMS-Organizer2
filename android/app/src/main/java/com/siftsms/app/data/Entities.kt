@@ -110,5 +110,6 @@ data class SmsThreadSummary(
     val archived: Boolean,
     val muted: Boolean,
     val blocked: Boolean,
-    val latestOtpCode: String?
+    val latestOtpCode: String?,
+    val photoUri: String? = null
 )

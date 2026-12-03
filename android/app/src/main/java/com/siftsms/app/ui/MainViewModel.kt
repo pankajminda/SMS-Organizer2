@@ -149,7 +149,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     archived = meta?.archived == true,
                     muted = meta?.muted == true,
                     blocked = meta?.blocked == true,
-                    latestOtpCode = latest.meta.otpCode
+                    latestOtpCode = latest.meta.otpCode,
+                    photoUri = repo.resolveContactPhotoUri(latest.address)
                 )
             }
             .sortedWith(

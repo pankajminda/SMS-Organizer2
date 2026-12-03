@@ -40,12 +40,12 @@ export default function App() {
     store.activeSection === 'messages' && store.selectedThreadId !== null;
 
   return (
-    <div className="h-[100dvh] w-full flex flex-col lg:flex-row overflow-hidden bg-slate-50 dark:bg-[#0B1117] text-slate-900 dark:text-slate-100">
+    <div className="h-[100dvh] w-full flex flex-col lg:flex-row overflow-hidden bg-white dark:bg-[#131314] text-[#1F1F1F] dark:text-[#E3E3E3]">
       {/* Desktop Left Navigation Rail */}
-      <aside className="hidden lg:flex flex-col justify-between w-60 shrink-0 bg-white dark:bg-[#0F161E] border-r border-slate-200 dark:border-slate-800/90 px-3.5 py-5">
+      <aside className="hidden lg:flex flex-col justify-between w-60 shrink-0 bg-[#F6F8FC] dark:bg-[#1E1F20] border-r border-[#E0E2E0] dark:border-[#3C4043] px-3.5 py-5">
         <div className="space-y-6">
           <div className="px-2.5 flex items-center justify-between">
-            <span className="font-display text-lg font-bold tracking-tight text-slate-950 dark:text-white whitespace-nowrap">
+            <span className="font-display text-lg font-medium tracking-tight text-[#1F1F1F] dark:text-[#E3E3E3] whitespace-nowrap">
               SMS Organizer2
             </span>
           </div>
@@ -54,24 +54,34 @@ export default function App() {
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = store.activeSection === item.id;
+              const badgeText =
+                item.count !== undefined && item.count > 0
+                  ? item.count > 99
+                    ? '99+'
+                    : String(item.count)
+                  : null;
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => store.setActiveSection(item.id)}
-                  className={`w-full min-h-[44px] px-3 rounded-xl flex items-center justify-between gap-3 text-sm font-medium transition-colors whitespace-nowrap ${
+                  className={`w-full min-h-[44px] px-3 rounded-xl flex items-center justify-between gap-3 text-sm transition-colors whitespace-nowrap ${
                     active
-                      ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-semibold'
-                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-slate-100'
+                      ? 'text-[#1A73E8] dark:text-[#8AB4F8] font-medium'
+                      : 'text-[#5F6368] dark:text-[#9AA0A6] hover:bg-[#E8EAED]/60 dark:hover:bg-[#2D2F31] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] font-normal'
                   }`}
                 >
                   <span className="flex items-center gap-3">
                     <Icon className="w-[18px] h-[18px]" />
                     <span>{item.label}</span>
                   </span>
-                  {item.count !== undefined && item.count > 0 && (
-                    <span className="text-xs font-mono tabular-nums text-blue-600 dark:text-blue-400 font-semibold">
-                      {item.count}
+                  {badgeText && (
+                    <span
+                      className={`${
+                        badgeText.length >= 3 ? 'w-[22px] h-[22px] text-[8.5px]' : 'w-[19px] h-[19px] text-[10px]'
+                      } rounded-full bg-[#1A73E8] dark:bg-[#8AB4F8] text-white dark:text-[#041E49] font-normal tabular-nums flex items-center justify-center shrink-0`}
+                    >
+                      {badgeText}
                     </span>
                   )}
                 </button>
@@ -80,11 +90,11 @@ export default function App() {
           </nav>
         </div>
 
-        <div className="pt-4 border-t border-slate-100 dark:border-slate-800/80">
+        <div className="pt-4 border-t border-[#E0E2E0] dark:border-[#3C4043]">
           <button
             type="button"
             onClick={() => store.setDarkMode((d) => !d)}
-            className="w-full min-h-[42px] px-3 rounded-xl flex items-center gap-3 text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
+            className="w-full min-h-[42px] px-3 rounded-xl flex items-center gap-3 text-xs font-normal text-[#5F6368] dark:text-[#9AA0A6] hover:bg-[#E8EAED]/60 dark:hover:bg-[#2D2F31] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3] transition-colors"
           >
             {store.darkMode ? (
               <Sun className="w-4 h-4 text-amber-400" />
@@ -216,12 +226,18 @@ export default function App() {
       {!isMobileConversationOpen && (
         <nav
           aria-label="Mobile navigation"
-          className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-[#0F161E]/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 pb-safe"
+          className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-[#F6F8FC]/95 dark:bg-[#1E1F20]/95 backdrop-blur-md border-t border-[#E0E2E0] dark:border-[#3C4043] pb-safe"
         >
           <div className="grid grid-cols-5 h-16">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = store.activeSection === item.id;
+              const badgeText =
+                item.count !== undefined && item.count > 0
+                  ? item.count > 99
+                    ? '99+'
+                    : String(item.count)
+                  : null;
               return (
                 <button
                   key={item.id}
@@ -229,17 +245,25 @@ export default function App() {
                   onClick={() => store.setActiveSection(item.id)}
                   className={`flex flex-col items-center justify-center gap-1 transition-colors relative ${
                     active
-                      ? 'text-blue-600 dark:text-blue-400'
-                      : 'text-slate-500 dark:text-slate-400'
+                      ? 'text-[#1A73E8] dark:text-[#8AB4F8]'
+                      : 'text-[#5F6368] dark:text-[#9AA0A6]'
                   }`}
                 >
-                  <Icon className="w-5 h-5" />
-                  <span className="text-[10px] font-semibold tracking-tight">{item.label}</span>
-                  {item.count !== undefined && item.count > 0 && (
-                    <span className="absolute top-1.5 right-1/2 translate-x-4 text-[10px] font-mono font-bold text-blue-600 dark:text-blue-400 tabular-nums">
-                      {item.count}
-                    </span>
-                  )}
+                  <div className="relative flex items-center justify-center">
+                    <Icon className="w-5 h-5" />
+                    {badgeText && (
+                      <span
+                        className={`absolute -top-1.5 -right-2.5 ${
+                          badgeText.length >= 3 ? 'w-[19px] h-[19px] text-[7.5px]' : 'w-[16px] h-[16px] text-[9px]'
+                        } rounded-full bg-[#1A73E8] dark:bg-[#8AB4F8] text-white dark:text-[#041E49] font-normal tabular-nums flex items-center justify-center`}
+                      >
+                        {badgeText}
+                      </span>
+                    )}
+                  </div>
+                  <span className={`text-[10px] tracking-tight ${active ? 'font-medium' : 'font-normal'}`}>
+                    {item.label}
+                  </span>
                 </button>
               );
             })}

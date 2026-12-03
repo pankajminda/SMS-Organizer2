@@ -21,6 +21,10 @@
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+
+  svg.lucide {
+    stroke-width: 1.55;
+  }
 }
 
 /* Subtle custom scrollbars for desktop messaging panes */

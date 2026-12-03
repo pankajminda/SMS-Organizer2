@@ -102,6 +102,7 @@ export interface ThreadMeta {
   muted: boolean;
   blocked: boolean;
   avatarTone: string;
+  avatarUrl?: string;
 }
 
 export interface SmsThread {

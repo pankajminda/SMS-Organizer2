@@ -28,7 +28,8 @@ data class SmsLoadProgress(
 
 data class ContactEntry(
     val name: String,
-    val phoneNumber: String
+    val phoneNumber: String,
+    val photoUri: String? = null
 )
 
 private data class RawSmsRow(
@@ -53,6 +54,7 @@ class SmsRepository(
     val mlClassifier: SmsMlClassifier
 ) {
     private val contactMapByLast10 = mutableMapOf<String, String>()
+    private val contactPhotoByLast10 = mutableMapOf<String, String>()
     private val contactEntries = mutableListOf<ContactEntry>()
     private var contactsPreloaded = false
     private val parserPrefs by lazy {
@@ -387,7 +389,8 @@ class SmsRepository(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                 arrayOf(
                     ContactsContract.CommonDataKinds.Phone.NUMBER,
-                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI
                 ),
                 null,
                 null,
@@ -395,18 +398,31 @@ class SmsRepository(
             )?.use { cursor ->
                 val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
                 val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val photoIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI)
                 if (numIdx >= 0 && nameIdx >= 0) {
                     val seenKeys = HashSet<String>()
                     val entries = mutableListOf<ContactEntry>()
                     while (cursor.moveToNext()) {
                         val number = cursor.getString(numIdx).orEmpty().trim()
                         val name = cursor.getString(nameIdx).orEmpty().trim()
+                        val photoUri = if (photoIdx >= 0) {
+                            cursor.getString(photoIdx)?.trim()?.takeIf { it.isNotEmpty() }
+                        } else null
                         val digits = number.filter { it.isDigit() }
                         if (digits.length >= 7 && name.isNotBlank()) {
                             val key = if (digits.length > 10) digits.takeLast(10) else digits
                             contactMapByLast10.putIfAbsent(key, name)
+                            if (photoUri != null) {
+                                contactPhotoByLast10.putIfAbsent(key, photoUri)
+                            }
                             if (seenKeys.add("$name|$key")) {
-                                entries.add(ContactEntry(name = name, phoneNumber = number))
+                                entries.add(
+                                    ContactEntry(
+                                        name = name,
+                                        phoneNumber = number,
+                                        photoUri = photoUri
+                                    )
+                                )
                             }
                         }
                     }
@@ -432,6 +448,15 @@ class SmsRepository(
         if (digits.length < 7) return null
         val key = if (digits.length > 10) digits.takeLast(10) else digits
         return contactMapByLast10[key]
+    }
+
+    fun resolveContactPhotoUri(phoneNumber: String): String? {
+        if (!contactsPreloaded) preloadContactsIfNeeded()
+        if (!contactsPreloaded) return null
+        val digits = phoneNumber.filter { it.isDigit() }
+        if (digits.length < 7) return null
+        val key = if (digits.length > 10) digits.takeLast(10) else digits
+        return contactPhotoByLast10[key]
     }
 
     private fun openSmsCursor(): Cursor? {

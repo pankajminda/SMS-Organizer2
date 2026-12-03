@@ -8,71 +8,83 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import kotlin.math.abs
 
-// Crisp Material Blue + Cool Slate palette matching the SMS Organizer2 preview
-private val MaterialBlueLightScheme = lightColorScheme(
-    primary = Color(0xFF2563EB),            // Vibrant Material/Tailwind Blue 600
+// Google Gmail standard Material 3 light color palette
+private val GmailLightColorScheme = lightColorScheme(
+    primary = Color(0xFF1A73E8),            // Google Blue 600
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFDBEAFE),   // Soft Sky-Blue 100
-    onPrimaryContainer = Color(0xFF1E3A8A), // Deep Royal Blue 900
-    secondary = Color(0xFF3B82F6),          // Blue 500
+    primaryContainer = Color(0xFFD3E3FD),   // Gmail Soft Blue Container
+    onPrimaryContainer = Color(0xFF041E49), // Google Deep Blue Ink
+    secondary = Color(0xFF0B57D0),          // Google Blue 700
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFEFF6FF), // Ice Blue 50
-    onSecondaryContainer = Color(0xFF1D4ED8),
-    tertiary = Color(0xFF0284C7),           // Sky 600
+    secondaryContainer = Color(0xFFC2E7FF), // Gmail Accent Blue Tint
+    onSecondaryContainer = Color(0xFF001D35),
+    tertiary = Color(0xFF188038),           // Google Green 700
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFE0F2FE),
-    onTertiaryContainer = Color(0xFF0C4A6E),
-    background = Color(0xFFF8FAFC),         // Crisp Slate 50
-    onBackground = Color(0xFF0F172A),       // Slate 900
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF0F172A),
-    surfaceVariant = Color(0xFFEEF4FC),     // Soft Cool Blue-Tint Surface
-    onSurfaceVariant = Color(0xFF475569),   // Slate 600
+    tertiaryContainer = Color(0xFFE6F4EA),
+    onTertiaryContainer = Color(0xFF0D652D),
+    error = Color(0xFFD93025),              // Google Red 600
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFFCE8E6),
+    onErrorContainer = Color(0xFFA50E0E),
+    background = Color(0xFFFFFFFF),         // Pure Gmail White Inbox Canvas
+    onBackground = Color(0xFF1F1F1F),       // Google Primary Ink
+    surface = Color(0xFFF6F8FC),            // Gmail Top/Bottom Bar Cool Tint
+    onSurface = Color(0xFF1F1F1F),
+    surfaceVariant = Color(0xFFEAF1FB),     // Gmail Search Pill & Soft Surface
+    onSurfaceVariant = Color(0xFF5F6368),   // Google Gray 700
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF4F8FF),
-    surfaceContainer = Color(0xFFEDF4FF),
-    surfaceContainerHigh = Color(0xFFE2EEFF),
-    surfaceContainerHighest = Color(0xFFD7E6FE),
-    outline = Color(0xFFCBD5E1),            // Slate 300
-    outlineVariant = Color(0xFFE2E8F0)      // Slate 200
+    surfaceContainerLow = Color(0xFFF8F9FA),
+    surfaceContainer = Color(0xFFF1F3F4),   // Google Gray 100
+    surfaceContainerHigh = Color(0xFFE8EAED), // Muted Gray for Compose FAB
+    surfaceContainerHighest = Color(0xFFDADCE0),
+    outline = Color(0xFFBDC1C6),            // Google Gray 400
+    outlineVariant = Color(0xFFE0E2E0)      // Gmail Hairline Divider
 )
 
-private val MaterialBlueDarkScheme = darkColorScheme(
-    primary = Color(0xFF60A5FA),            // Luminous Blue 400
-    onPrimary = Color(0xFF0B1F44),
-    primaryContainer = Color(0xFF1E3A6E),   // Rich Deep Blue Container
-    onPrimaryContainer = Color(0xFFDBEAFE),
-    secondary = Color(0xFF93C5FD),
-    onSecondary = Color(0xFF0F2547),
-    secondaryContainer = Color(0xFF172B4D),
-    onSecondaryContainer = Color(0xFFBFDBFE),
-    tertiary = Color(0xFF38BDF8),
-    onTertiary = Color(0xFF082F49),
-    tertiaryContainer = Color(0xFF0C4A6E),
-    onTertiaryContainer = Color(0xFFE0F2FE),
-    background = Color(0xFF0B1117),         // Deep Slate-Blue Night
-    onBackground = Color(0xFFF1F5F9),
-    surface = Color(0xFF0F161E),
-    onSurface = Color(0xFFF1F5F9),
-    surfaceVariant = Color(0xFF182436),
-    onSurfaceVariant = Color(0xFF94A3B8),
-    surfaceContainerLowest = Color(0xFF090E14),
-    surfaceContainerLow = Color(0xFF111A26),
-    surfaceContainer = Color(0xFF152030),
-    surfaceContainerHigh = Color(0xFF1C2A3E),
-    surfaceContainerHighest = Color(0xFF23344D),
-    outline = Color(0xFF334155),
-    outlineVariant = Color(0xFF1E293B)
+// Google Gmail standard Material 3 dark color palette
+private val GmailDarkColorScheme = darkColorScheme(
+    primary = Color(0xFF8AB4F8),            // Google Blue 300
+    onPrimary = Color(0xFF062E6F),
+    primaryContainer = Color(0xFF0842A0),
+    onPrimaryContainer = Color(0xFFD3E3FD),
+    secondary = Color(0xFF7CACF8),
+    onSecondary = Color(0xFF062E6F),
+    secondaryContainer = Color(0xFF004A77),
+    onSecondaryContainer = Color(0xFFC2E7FF),
+    tertiary = Color(0xFF81C995),           // Google Green 300
+    onTertiary = Color(0xFF0D652D),
+    tertiaryContainer = Color(0xFF137333),
+    onTertiaryContainer = Color(0xFFE6F4EA),
+    error = Color(0xFFF28B82),              // Google Red 300
+    onError = Color(0xFF601410),
+    errorContainer = Color(0xFF8C1D18),
+    onErrorContainer = Color(0xFFFCE8E6),
+    background = Color(0xFF131314),         // Gmail Dark Neutral Canvas
+    onBackground = Color(0xFFE3E3E3),
+    surface = Color(0xFF1E1F20),            // Gmail Dark Bar Surface
+    onSurface = Color(0xFFE3E3E3),
+    surfaceVariant = Color(0xFF282A2C),     // Gmail Dark Search Surface
+    onSurfaceVariant = Color(0xFF9AA0A6),   // Google Dark Muted Gray
+    surfaceContainerLowest = Color(0xFF0E0E0F),
+    surfaceContainerLow = Color(0xFF1B1B1C),
+    surfaceContainer = Color(0xFF222325),
+    surfaceContainerHigh = Color(0xFF2D2F31), // Muted Dark Gray for Compose FAB
+    surfaceContainerHighest = Color(0xFF3C4043),
+    outline = Color(0xFF5F6368),
+    outlineVariant = Color(0xFF3C4043)
 )
 
+// Lighter Gmail-style circular avatar shades with crisp white text readability
 private val SenderAvatarPalette = listOf(
-    Color(0xFF2563EB), // Blue 600
-    Color(0xFF0369A1), // Sky 700
-    Color(0xFF4338CA), // Indigo 700
-    Color(0xFF047857), // Emerald 700
-    Color(0xFFB45309), // Amber 700
-    Color(0xFFBE123C), // Rose 700
-    Color(0xFF334155)  // Slate 700
+    Color(0xFF5C9CE6), // Soft Google Blue
+    Color(0xFF4DB6AC), // Soft Teal
+    Color(0xFF7986CB), // Soft Indigo
+    Color(0xFFE57373), // Soft Coral Red
+    Color(0xFFEB984E), // Soft Warm Amber
+    Color(0xFF9575CD), // Soft Purple
+    Color(0xFF52B788), // Soft Emerald Green
+    Color(0xFF78909C), // Soft Blue Gray
+    Color(0xFFF06292)  // Soft Rose Pink
 )
 
 fun pickSenderAvatarColor(seed: String): Color {
@@ -89,7 +101,7 @@ fun SmsOrganizer2Theme(
     content: @Composable () -> Unit
 ) {
     MaterialTheme(
-        colorScheme = if (darkTheme) MaterialBlueDarkScheme else MaterialBlueLightScheme,
+        colorScheme = if (darkTheme) GmailDarkColorScheme else GmailLightColorScheme,
         content = content
     )
 }
