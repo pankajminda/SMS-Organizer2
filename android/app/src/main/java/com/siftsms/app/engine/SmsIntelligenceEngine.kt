@@ -35,14 +35,18 @@ enum class SenderKind {
 object SmsIntelligenceEngine {
 
     /** Increment whenever classification/extraction logic improves so cached Room rows auto-reparse once. */
-    const val PARSER_VERSION = 11
+    const val PARSER_VERSION = 12
 
     private val bankPatterns = listOf(
+        Regex("TATACD|TATA\\s*CARD", RegexOption.IGNORE_CASE) to "Tata Card",
+        Regex("SBICRD|SBI\\s*CARD", RegexOption.IGNORE_CASE) to "SBI Card",
         Regex("HDFC", RegexOption.IGNORE_CASE) to "HDFC Bank",
         Regex("ICICI", RegexOption.IGNORE_CASE) to "ICICI Bank",
         Regex("SBI", RegexOption.IGNORE_CASE) to "State Bank of India",
         Regex("AXIS", RegexOption.IGNORE_CASE) to "Axis Bank",
         Regex("KOTAK", RegexOption.IGNORE_CASE) to "Kotak Bank",
+        Regex("ONECARD|ONECAR", RegexOption.IGNORE_CASE) to "OneCard",
+        Regex("AUBANK|AUFB", RegexOption.IGNORE_CASE) to "AU Bank",
         Regex("AMEX", RegexOption.IGNORE_CASE) to "American Express",
         Regex("CHASE", RegexOption.IGNORE_CASE) to "Chase Bank",
         Regex("CITI", RegexOption.IGNORE_CASE) to "Citibank",
@@ -124,7 +128,7 @@ object SmsIntelligenceEngine {
         "(?<![₹\$€£.,\\d-])\\b(\\d{4,8})\\b\\s*[.!]?\\s*$"
     )
 
-    private val currencyPrecededRegex = Regex("(?:₹|Rs\\.?|INR|\\$|USD|€|£)\\s*\\d", RegexOption.IGNORE_CASE)
+    private val currencyPrecededRegex = Regex("(?:₹|Rs\\.?|INR\\.?|\\$|USD|€|£)\\s*\\d", RegexOption.IGNORE_CASE)
     private val nonOtpPrefixRegex = Regex(
         "(?:ending(?:\\s+in)?|a/c|acct|account|card|xx+|x{2,4}|ref(?:\\s*no\\.?)?|order(?:\\s*id)?|txn|utr|call|dial|helpline|toll[\\s-]?free|no\\.)\\s*[:#-]*\\s*$",
         RegexOption.IGNORE_CASE
@@ -167,14 +171,20 @@ object SmsIntelligenceEngine {
         RegexOption.IGNORE_CASE
     )
 
+    // Strict offer/deal signals for Offers Vault extraction (excludes compliance footers like opt-out/unsubscribe/t&c apply)
+    private val offerExtractSignalRegex = Regex(
+        "\\b(flat\\s+(?:₹|rs\\.?|inr\\.?|\\$)?\\s*\\d+%?\\s*off|up\\s+to\\s+\\d+%?\\s*off|\\d+%\\s+(?:off|discount|cashback)|cashback\\s+(?:offer|up\\s+to|to\\s+spend)|on\\s+your\\s+next\\s+purchase|bonus\\s+points|trial\\s+points?|black\\s+friday|limited\\s+drop|use\\s+(?:code|coupon)|promo\\s+code|coupon\\s+code|voucher|mega\\s+sale|flash\\s+sale|festive\\s+sale|clearance\\s+sale|big\\s+sale|weekend\\s+sale|shop\\s+now|order\\s+now|buy\\s+now|book\\s+now|try\\s+now|avail\\s+(?:now|offer)|grab\\s+(?:now|yours)|exclusive\\s+offer|special\\s+offer|best\\s+deals?|refer\\s+(?:&|and)\\s+earn|free\\s+delivery\\s+on)\\b",
+        RegexOption.IGNORE_CASE
+    )
+
     private val unsolicitedBlastRegex = Regex(
         "(https?://|www\\.|\\b(?:offer|discount|sale|loan|credit\\s+card|insurance|real\\s+estate|bhk|flat\\s+for\\s+sale|plot|investment|apply\\s+now|call\\s+now|register\\s+now|click\\s+here|limited\\s+seats|free\\s+demo|webinar)\\b)",
         RegexOption.IGNORE_CASE
     )
 
-    private val amountRegex = Regex("(?:₹|Rs\\.?|INR|\\$|USD|€|EUR|£|GBP)\\s*([0-9][0-9,]*(?:\\.\\d{1,2})?)", RegexOption.IGNORE_CASE)
+    private val amountRegex = Regex("(?:₹|Rs\\.?|INR\\.?|\\$|USD|€|EUR|£|GBP)\\s*([0-9][0-9,]*(?:\\.\\d{1,2})?)", RegexOption.IGNORE_CASE)
     private val balanceRegex = Regex(
-        "(?:avl\\.?\\s*bal(?:ance)?|avail(?:able)?\\s*bal(?:ance)?|wallet\\s+bal(?:ance)?(?:\\s*is)?|closing\\s+bal(?:ance)?(?:\\s*is)?|updated\\s+bal(?:ance)?(?:\\s*is)?|current\\s+bal(?:ance)?(?:\\s*is)?|bal(?:ance)?(?:\\s*is)?)[:\\s]*(?:₹|Rs\\.?|INR|\\$|USD|€|£)?\\s*([0-9][0-9,]*(?:\\.\\d{1,2})?)",
+        "(?:avl\\.?\\s*bal(?:ance)?|avail(?:able)?\\s*bal(?:ance)?|wallet\\s+bal(?:ance)?(?:\\s*is)?|closing\\s+bal(?:ance)?(?:\\s*is)?|updated\\s+bal(?:ance)?(?:\\s*is)?|current\\s+bal(?:ance)?(?:\\s*is)?|bal(?:ance)?(?:\\s*is)?)[:\\s]*(?:₹|Rs\\.?|INR\\.?|\\$|USD|€|£)?\\s*([0-9][0-9,]*(?:\\.\\d{1,2})?)",
         RegexOption.IGNORE_CASE
     )
     private val accountRegex = Regex("(?:a/c|acct|account|card|ending(?:\\s+in)?|xx|x{2,4})[\\s:-]*([xX*]*\\d{4})\\b", RegexOption.IGNORE_CASE)
@@ -209,10 +219,10 @@ object SmsIntelligenceEngine {
         RegexOption.IGNORE_CASE
     )
     private val nonCompletedTxnRegex = Regex(
-        "\\b(failed|declined|unsuccessful|rejected|cancelled|canceled|could\\s+not\\s+be\\s+processed|insufficient\\s+(?:funds|balance)|mandate\\s+(?:created|registered|set\\s*up|modified|revoked|cancelled|paused|request)|autopay\\s+(?:created|registered|set\\s*up|cancelled|paused)|standing\\s+instruction\\s+(?:created|registered|cancelled)|collect\\s+request|payment\\s+request|will\\s+be\\s+(?:debited|auto-?debited|deducted)|scheduled\\s+for|upcoming\\s+(?:emi|debit|autopay)|traded\\s+value|request\\s+to\\s+pay)\\b",
+        "\\b(failed|declined|unsuccessful|rejected|cancelled|canceled|could\\s+not\\s+be\\s+processed|insufficient\\s+(?:funds|balance)|mandate\\s+(?:created|registered|set\\s*up|modified|revoked|cancelled|paused|request)|e-?mandate\\s+payment|autopay\\s+(?:created|registered|set\\s*up|cancelled|paused)|standing\\s+instruction\\s+(?:created|registered|cancelled)|collect\\s+request|payment\\s+request|will\\s+be\\s+(?:debited|auto-?debited|deducted|processed)|requires\\s+your\\s+approval|is\\s+due\\s+on|scheduled\\s+for|upcoming\\s+(?:emi|debit|autopay)|traded\\s+value|request\\s+to\\s+pay)\\b",
         RegexOption.IGNORE_CASE
     )
-    private val paidDebitedReceivedRegex = Regex("\\b(paid|debited|received)\\b", RegexOption.IGNORE_CASE)
+    private val paidDebitedReceivedRegex = Regex("\\b(paid|debited|received|credited)\\b", RegexOption.IGNORE_CASE)
     private val standaloneBalanceContextRegex = Regex(
         "\\b(avl\\.?\\s*bal|available\\s+bal|wallet\\s+bal|closing\\s+bal|a/c|acct|account)\\b",
         RegexOption.IGNORE_CASE
@@ -231,28 +241,35 @@ object SmsIntelligenceEngine {
     private val trainPnrRegex = Regex("\\bPNR[:\\s#-]*(\\d{8,12}|[A-Z0-9]{6,10})\\b", RegexOption.IGNORE_CASE)
     private val trainDateRegex = Regex("(\\d{1,2}[-\\s](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec))", RegexOption.IGNORE_CASE)
 
-    private val billTriggerRegex = Regex("\\b(bill|statement|electricity|broadband|postpaid|credit\\s+card|broking\\s+debit|emi|premium)\\b", RegexOption.IGNORE_CASE)
+    private val billTriggerRegex = Regex("\\b(bill|statement|electricity|broadband|postpaid|credit\\s+card|cardholder|e-?mandate|standing\\s+instruction|sihub|autopay|auto-?debit|broking\\s+debit|emi|premium|recurring\\s+payment)\\b", RegexOption.IGNORE_CASE)
     private val billDueContextRegex = Regex("\\b(due|pay\\s+by|last\\s+date|due\\s+date|clear\\s+your\\s+outstanding|payable)\\b", RegexOption.IGNORE_CASE)
     private val billAlreadyPaidRegex = Regex(
-        "\\b(thank\\s+you\\s+for\\s+(?:your\\s+)?(?:the\\s+)?payment|payment\\s+(?:of\\s+[^\\n]{0,24}\\s+)?(?:received|successful|credited|processed|confirmed)|bill\\s+(?:has\\s+been\\s+)?paid|successfully\\s+paid|has\\s+been\\s+paid|paid\\s+successfully|auto-?debited\\s+successfully|received\\s+towards\\s+your)\\b",
+        "\\b(thank\\s+you\\s+for\\s+(?:your\\s+)?(?:the\\s+)?payment|we\\s+have\\s+received\\s+(?:your\\s+)?payment|payment\\s+(?:of\\s+[^\\n]{0,24}\\s+)?(?:received|successful|credited|processed|confirmed)|bill\\s+(?:has\\s+been\\s+)?paid|successfully\\s+paid|has\\s+been\\s+paid|paid\\s+successfully|auto-?debited\\s+successfully|received\\s+towards\\s+your)\\b",
         RegexOption.IGNORE_CASE
     )
     private val billDueAmountRegex = Regex(
-        "(?:total\\s+(?:amount\\s+)?due|amount\\s+(?:due|payable)|bill\\s+(?:amount|of)|outstanding(?:\\s+amount)?|min(?:imum)?\\s+due|emi\\s+of|premium\\s+of|pay)\\s*(?:is|of)?[:\\s-]*(?:₹|Rs\\.?|INR|\\$|USD|€|EUR|£|GBP)\\s*([0-9][0-9,]*(?:\\.\\d{1,2})?)",
+        "(?:total\\s+(?:amount\\s+)?due|amount\\s+(?:due|payable)|bill\\s+(?:amount|of)|outstanding(?:\\s+amount)?|min(?:imum)?\\s+due|emi\\s+of|premium\\s+of|payment\\s+(?:of|for)|pay)\\s*(?:is|of)?[:\\s-]*(?:₹|Rs\\.?|INR\\.?|\\$|USD|€|EUR|£|GBP)\\s*([0-9][0-9,]*(?:\\.\\d{1,2})?)",
         RegexOption.IGNORE_CASE
     )
-    private val billDueDateRegex = Regex("(?:due(?:\\s+date|\\s+by)?|pay\\s+by)[:\\s]*(\\d{1,2}[-\\s](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:[-\\s]\\d{2,4})?)", RegexOption.IGNORE_CASE)
+    private val billDueDateRegex = Regex(
+        "(?:due(?:\\s+date|\\s+by|\\s+on)?|pay\\s+by)[:\\s]*(\\d{1,2}[-\\s/](?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:[-\\s/]\\d{2,4})?|\\d{1,2}[-\\s/]\\d{2,4}))",
+        RegexOption.IGNORE_CASE
+    )
+    private val billRefRegex = Regex(
+        "(?:SiHub\\s+ID|Mandate\\s+ID)[:\\s#-]*([A-Za-z0-9-]{4,18})",
+        RegexOption.IGNORE_CASE
+    )
 
     private val deliveryTriggerRegex = Regex("\\b(out\\s+for\\s+delivery|arriving\\s+today|dispatched|shipped|shipment\\s+containing|parcel\\s+confirmation|pickup\\s+reminder|return\\s+pick\\s*up)\\b", RegexOption.IGNORE_CASE)
     private val deliveryRefRegex = Regex("(?:Order|AWB|Tracking)[:\\s#-]*([A-Z0-9-]{5,18})", RegexOption.IGNORE_CASE)
 
     // Pre-compiled Offer Regexes
     private val offerCodeRegex = Regex("(?:use\\s+code|code|coupon|promo)[:\\s-]*([A-Z0-9]{4,14})\\b", RegexOption.IGNORE_CASE)
-    private val offerDiscountRegex = Regex("(flat\\s+(?:₹|Rs\\.?|\\$)?\\s?\\d+(?:%|\\s*off)?|up\\s+to\\s+\\d+%\\s+off|\\d+%\\s+(?:off|cashback|discount)|(?:₹|Rs\\.?|\\$)\\s?\\d+(?:\\.\\d{1,2})?\\s+(?:off|cashback)|\\d+\\s+(?:bonus|trial|reward)\\s+points?)", RegexOption.IGNORE_CASE)
+    private val offerDiscountRegex = Regex("(flat\\s+(?:₹|Rs\\.?|INR\\.?|\\$)?\\s?\\d+(?:%|\\s*off)?|up\\s+to\\s+\\d+%\\s+off|\\d+%\\s+(?:off|cashback|discount)|(?:₹|Rs\\.?|INR\\.?|\\$)\\s?\\d+(?:\\.\\d{1,2})?\\s+(?:off|cashback)|\\d+\\s+(?:bonus|trial|reward)\\s+points?)", RegexOption.IGNORE_CASE)
     private val offerExpiresRegex = Regex("(?:valid\\s+(?:till|until)|till|before|ends?)[:\\s]*(\\d{1,2}\\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)|today|tonight)", RegexOption.IGNORE_CASE)
 
     // Pre-compiled Currency & Expense Category Regexes
-    private val inrCurrencyRegex = Regex("₹|\\bRs\\.?|\\bINR\\b", RegexOption.IGNORE_CASE)
+    private val inrCurrencyRegex = Regex("₹|\\bRs\\.?|\\bINR\\.?(?=\\s|\\d|$)", RegexOption.IGNORE_CASE)
     private val usdCurrencyRegex = Regex("\\$|\\bUSD\\b", RegexOption.IGNORE_CASE)
     private val eurCurrencyRegex = Regex("€|\\bEUR\\b", RegexOption.IGNORE_CASE)
     private val gbpCurrencyRegex = Regex("£|\\bGBP\\b", RegexOption.IGNORE_CASE)
@@ -713,6 +730,7 @@ object SmsIntelligenceEngine {
                         ?.replace(",", "")
                         ?.toDoubleOrNull()
                     remDueDate = billDueDateRegex.find(body)?.groupValues?.get(1) ?: "Due soon"
+                    remRef = billRefRegex.find(body)?.groupValues?.get(1)?.let { "ID $it" }
                 }
                 deliveryTriggerRegex.containsMatchIn(body) -> {
                     remType = ReminderType.DELIVERY
@@ -759,20 +777,24 @@ object SmsIntelligenceEngine {
             remType = null
         }
 
-        // 5. Offer extraction (only for non-spam promotional or offer-bearing messages without OTP/Txn)
+        // 5. Offer extraction (only for genuine promotional SMS without OTP, transaction, or bill/travel reminder)
         var offerBrand: String? = null
         var offerCode: String? = null
         var offerDiscount: String? = null
         var offerExpires: String? = null
 
-        val hasPromoSignal = promoKeywordRegex.containsMatchIn(body)
-        if (!isOutgoing && category != SmsCategory.SPAM && effectiveOtp == null && txnAmount == null && (category == SmsCategory.PROMOTIONS || hasPromoSignal)) {
-            if (hasPromoSignal) {
-                offerBrand = displayName
-                offerCode = offerCodeRegex.find(body)?.groupValues?.get(1)?.uppercase()
-                offerDiscount = offerDiscountRegex.find(body)?.groupValues?.get(1)?.uppercase() ?: "Special Offer"
-                offerExpires = offerExpiresRegex.find(body)?.groupValues?.get(1)?.let { "Valid $it" } ?: "Limited time"
-            }
+        val hasActualOfferSignal = offerExtractSignalRegex.containsMatchIn(body)
+        if (!isOutgoing &&
+            category == SmsCategory.PROMOTIONS &&
+            effectiveOtp == null &&
+            txnAmount == null &&
+            remType == null &&
+            hasActualOfferSignal
+        ) {
+            offerBrand = displayName
+            offerCode = offerCodeRegex.find(body)?.groupValues?.get(1)?.uppercase()
+            offerDiscount = offerDiscountRegex.find(body)?.groupValues?.get(1)?.uppercase() ?: "Special Offer"
+            offerExpires = offerExpiresRegex.find(body)?.groupValues?.get(1)?.let { "Valid $it" } ?: "Limited time"
         }
 
         // 6. User Custom Rules override ML category

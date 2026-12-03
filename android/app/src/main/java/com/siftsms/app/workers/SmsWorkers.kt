@@ -292,6 +292,9 @@ internal object ReminderAlertEvaluator {
     private val DAY_MONTH_YEAR_REGEX = Regex(
         "^(\\d{1,2})[-\\s]([A-Za-z]{3})(?:[-\\s](\\d{2,4}))?$"
     )
+    private val NUMERIC_DMY_REGEX = Regex(
+        "^(\\d{1,2})[-/](\\d{1,2})[-/](\\d{2,4})$"
+    )
 
     fun parseReminderDueDayStartMillis(
         dueDateText: String?,
@@ -308,23 +311,38 @@ internal object ReminderAlertEvaluator {
             return startOfDayMillis(referenceTimestamp, addDays = 1)
         }
 
-        val match = DAY_MONTH_YEAR_REGEX.matchEntire(raw) ?: return null
-        val day = match.groupValues[1].toIntOrNull() ?: return null
-        val monthKey = match.groupValues[2].lowercase(Locale.ROOT)
-        val month = MONTH_MAP[monthKey] ?: return null
-        val yearGroup = match.groupValues.getOrNull(3).orEmpty()
+        val day: Int
+        val month: Int
+        val resolvedYear: Int
 
-        val refCal = Calendar.getInstance().apply { timeInMillis = referenceTimestamp }
-        val resolvedYear = when {
-            yearGroup.length == 4 -> yearGroup.toIntOrNull() ?: refCal.get(Calendar.YEAR)
-            yearGroup.length == 2 -> 2000 + (yearGroup.toIntOrNull() ?: 0)
-            else -> {
-                val baseYear = refCal.get(Calendar.YEAR)
-                // If SMS arrived in Nov/Dec and due date is in Jan/Feb, roll year forward by 1
-                if (refCal.get(Calendar.MONTH) >= Calendar.NOVEMBER && month <= Calendar.FEBRUARY) {
-                    baseYear + 1
-                } else {
-                    baseYear
+        val numericMatch = NUMERIC_DMY_REGEX.matchEntire(raw)
+        if (numericMatch != null) {
+            day = numericMatch.groupValues[1].toIntOrNull() ?: return null
+            val monthNum = numericMatch.groupValues[2].toIntOrNull() ?: return null
+            if (monthNum !in 1..12) return null
+            month = monthNum - 1
+            val yearText = numericMatch.groupValues[3]
+            val parsedYear = yearText.toIntOrNull() ?: return null
+            resolvedYear = if (yearText.length == 2) 2000 + parsedYear else parsedYear
+        } else {
+            val match = DAY_MONTH_YEAR_REGEX.matchEntire(raw) ?: return null
+            day = match.groupValues[1].toIntOrNull() ?: return null
+            val monthKey = match.groupValues[2].lowercase(Locale.ROOT)
+            month = MONTH_MAP[monthKey] ?: return null
+            val yearGroup = match.groupValues.getOrNull(3).orEmpty()
+
+            val refCal = Calendar.getInstance().apply { timeInMillis = referenceTimestamp }
+            resolvedYear = when {
+                yearGroup.length == 4 -> yearGroup.toIntOrNull() ?: refCal.get(Calendar.YEAR)
+                yearGroup.length == 2 -> 2000 + (yearGroup.toIntOrNull() ?: 0)
+                else -> {
+                    val baseYear = refCal.get(Calendar.YEAR)
+                    // If SMS arrived in Nov/Dec and due date is in Jan/Feb, roll year forward by 1
+                    if (refCal.get(Calendar.MONTH) >= Calendar.NOVEMBER && month <= Calendar.FEBRUARY) {
+                        baseYear + 1
+                    } else {
+                        baseYear
+                    }
                 }
             }
         }

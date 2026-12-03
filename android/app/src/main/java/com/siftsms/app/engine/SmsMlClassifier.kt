@@ -345,8 +345,8 @@ class SmsMlClassifier(private val context: Context? = null) {
             add(logits, SmsCategory.SPAM, -2.2)
         }
         if (input.hasReminder) {
-            add(logits, SmsCategory.TRANSACTIONS, 3.3)
-            add(logits, SmsCategory.PROMOTIONS, -1.2)
+            add(logits, SmsCategory.TRANSACTIONS, 3.6)
+            add(logits, SmsCategory.PROMOTIONS, -1.8)
         }
 
         // Explicit carrier/header spam markers or stock-tip pump-and-dump scams
@@ -410,8 +410,8 @@ class SmsMlClassifier(private val context: Context? = null) {
             add(logits, SmsCategory.PROMOTIONS, 1.35)
             add(logits, SmsCategory.PERSONAL, -0.8)
         }
-        if (hasCurrency && !input.hasTransaction) {
-            // Currency mentioned without a verified debit/credit often indicates offers or loan/prize lures
+        if (hasCurrency && !input.hasTransaction && !input.hasReminder) {
+            // Currency mentioned without a verified debit/credit or bill reminder often indicates offers or loan/prize lures
             add(logits, SmsCategory.PROMOTIONS, 0.55)
             add(logits, SmsCategory.TRANSACTIONS, 0.35)
         }
@@ -649,7 +649,7 @@ class SmsMlClassifier(private val context: Context? = null) {
         private val WHITESPACE_REGEX = Regex("\\s+")
         private val URL_REGEX = Regex("(https?://|www\\.)", RegexOption.IGNORE_CASE)
         private val SHORT_LINK_REGEX = Regex("\\b(bit\\.ly|tinyurl\\.com|t\\.ly|rb\\.gy|cutt\\.ly|shorturl\\.at|wa\\.me|tiny\\.cc)/", RegexOption.IGNORE_CASE)
-        private val CURRENCY_REGEX = Regex("(?:₹|Rs\\.?|INR|\\$|USD|€|£)\\s*[0-9]", RegexOption.IGNORE_CASE)
+        private val CURRENCY_REGEX = Regex("(?:₹|Rs\\.?|INR\\.?|\\$|USD|€|£)\\s*[0-9]", RegexOption.IGNORE_CASE)
         private val EXPLICIT_SPAM_TAG_REGEX = Regex(
             "(?:^|\\s|\\[|\\()(?:suspected\\s+spam|potential\\s+spam|likely\\s+spam|spam\\s+alert|spam\\b|\\[spam\\]|spam:)",
             RegexOption.IGNORE_CASE
@@ -783,8 +783,17 @@ class SmsMlClassifier(private val context: Context? = null) {
             "verification_code" to mapOf(SmsCategory.TRANSACTIONS to 3.5, SmsCategory.PROMOTIONS to -1.5),
             "confirmation_pin" to mapOf(SmsCategory.TRANSACTIONS to 3.2),
             "passcode" to mapOf(SmsCategory.TRANSACTIONS to 3.0),
-            "autopay" to mapOf(SmsCategory.TRANSACTIONS to 2.8),
-            "mandate" to mapOf(SmsCategory.TRANSACTIONS to 2.5),
+            "autopay" to mapOf(SmsCategory.TRANSACTIONS to 2.8, SmsCategory.PROMOTIONS to -1.4),
+            "mandate" to mapOf(SmsCategory.TRANSACTIONS to 3.0, SmsCategory.PROMOTIONS to -1.5),
+            "e_mandate" to mapOf(SmsCategory.TRANSACTIONS to 3.6, SmsCategory.PROMOTIONS to -2.0),
+            "sihub" to mapOf(SmsCategory.TRANSACTIONS to 3.6, SmsCategory.PROMOTIONS to -2.0),
+            "cardholder" to mapOf(SmsCategory.TRANSACTIONS to 2.8, SmsCategory.PROMOTIONS to -1.4),
+            "card_ending" to mapOf(SmsCategory.TRANSACTIONS to 3.2, SmsCategory.PROMOTIONS to -1.8),
+            "payment_due" to mapOf(SmsCategory.TRANSACTIONS to 3.2, SmsCategory.PROMOTIONS to -1.6),
+            "due_on" to mapOf(SmsCategory.TRANSACTIONS to 2.8, SmsCategory.PROMOTIONS to -1.5),
+            "be_processed" to mapOf(SmsCategory.TRANSACTIONS to 2.2, SmsCategory.PROMOTIONS to -1.0),
+            "your_approval" to mapOf(SmsCategory.TRANSACTIONS to 2.4, SmsCategory.PROMOTIONS to -1.2),
+            "standing_instruction" to mapOf(SmsCategory.TRANSACTIONS to 3.2, SmsCategory.PROMOTIONS to -1.6),
             "broking_debit" to mapOf(SmsCategory.TRANSACTIONS to 3.2),
             "traded_value" to mapOf(SmsCategory.TRANSACTIONS to 3.8, SmsCategory.PROMOTIONS to -1.8),
             "stock_exchange" to mapOf(SmsCategory.TRANSACTIONS to 3.2, SmsCategory.PROMOTIONS to -1.2),

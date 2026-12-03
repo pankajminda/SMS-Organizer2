@@ -73,6 +73,14 @@ class ReminderAlertEvaluatorTest {
             expectedDec15Start,
             requireNotNull(ReminderAlertEvaluator.parseReminderDueDayStartMillis("15-Dec-2026", now, now))
         )
+        assertEquals(
+            expectedDec15Start,
+            requireNotNull(ReminderAlertEvaluator.parseReminderDueDayStartMillis("15/12/2026", now, now))
+        )
+        assertEquals(
+            expectedDec15Start,
+            requireNotNull(ReminderAlertEvaluator.parseReminderDueDayStartMillis("15-12-2026", now, now))
+        )
     }
 
     @Test

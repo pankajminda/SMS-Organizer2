@@ -94,11 +94,18 @@ export function importBackupContent(
       const typeAttr = node.getAttribute('type');
       const readAttr = node.getAttribute('read');
 
+      const trimmedContact = contactName?.trim();
+      const isRealContactName =
+        Boolean(trimmedContact) &&
+        trimmedContact !== '(Unknown)' &&
+        trimmedContact !== address.trim() &&
+        /[A-Za-z]/.test(trimmedContact!);
+
       return classifySmsMessage(
         {
           id: `imp-xml-${Date.now()}-${idx}`,
           senderId: address,
-          senderName: contactName && contactName !== '(Unknown)' ? contactName : undefined,
+          senderName: isRealContactName ? trimmedContact : undefined,
           body,
           timestamp: Number.isFinite(dateAttr) ? dateAttr : Date.now(),
           direction: typeAttr === '2' ? 'outgoing' : 'incoming',

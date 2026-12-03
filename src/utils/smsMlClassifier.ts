@@ -143,6 +143,17 @@ const BASE_FEATURE_WEIGHTS: Record<string, Partial<Record<SmsCategory, number>>>
   verification_code: { transactions: 3.5, promotions: -1.5 },
   confirmation_pin: { transactions: 3.2 },
   passcode: { transactions: 3.0 },
+  autopay: { transactions: 2.8, promotions: -1.4 },
+  mandate: { transactions: 3.0, promotions: -1.5 },
+  e_mandate: { transactions: 3.6, promotions: -2.0 },
+  sihub: { transactions: 3.6, promotions: -2.0 },
+  cardholder: { transactions: 2.8, promotions: -1.4 },
+  card_ending: { transactions: 3.2, promotions: -1.8 },
+  payment_due: { transactions: 3.2, promotions: -1.6 },
+  due_on: { transactions: 2.8, promotions: -1.5 },
+  be_processed: { transactions: 2.2, promotions: -1.0 },
+  your_approval: { transactions: 2.4, promotions: -1.2 },
+  standing_instruction: { transactions: 3.2, promotions: -1.6 },
   broking_debit: { transactions: 3.2 },
   traded_value: { transactions: 3.8, promotions: -1.8 },
   stock_exchange: { transactions: 3.2, promotions: -1.2 },
@@ -380,8 +391,8 @@ class WebSmsMlClassifier {
       logits.spam -= 2.2;
     }
     if (input.hasReminder) {
-      logits.transactions += 3.3;
-      logits.promotions -= 1.2;
+      logits.transactions += 3.6;
+      logits.promotions -= 1.8;
     }
 
     if (
@@ -413,7 +424,7 @@ class WebSmsMlClassifier {
     const hasUrl = /(https?:\/\/|www\.)/i.test(input.body);
     const hasShortLink = /\b(bit\.ly|tinyurl\.com|t\.ly|rb\.gy|cutt\.ly|wa\.me)\//i.test(input.body);
     const hasPercent = input.body.includes('%');
-    const hasCurrency = /(?:₹|Rs\.?|INR|\$|USD|€|£)\s*[0-9]/i.test(input.body);
+    const hasCurrency = /(?:₹|Rs\.?|INR\.?|\$|USD|€|£)\s*[0-9]/i.test(input.body);
 
     if (hasUrl) {
       logits.promotions += 0.85;
@@ -440,7 +451,7 @@ class WebSmsMlClassifier {
       logits.promotions += 1.35;
       logits.personal -= 0.8;
     }
-    if (hasCurrency && !input.hasTransaction) {
+    if (hasCurrency && !input.hasTransaction && !input.hasReminder) {
       logits.promotions += 0.55;
       logits.transactions += 0.35;
     }

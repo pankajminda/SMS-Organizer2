@@ -23,7 +23,13 @@ export const OffersVault: React.FC<OffersVaultProps> = ({
 
   const offers = useMemo(() => {
     return messages
-      .filter((m) => m.offer && !dismissedOfferIds.has(m.offer.id))
+      .filter(
+        (m) =>
+          m.offer &&
+          !dismissedOfferIds.has(m.offer.id) &&
+          m.detectedCategory === 'promotions' &&
+          !m.reminder
+      )
       .map((m) => ({ offer: m.offer!, threadId: m.threadId }))
       .filter(({ offer }) => {
         if (!query.trim()) return true;

@@ -355,6 +355,54 @@ class SmsIntelligenceEngineTest {
     }
 
     @Test
+    fun analyze_classifiesTataCardEmandateAndRecurringDueRemindersAsTransactionsNotOffers() {
+        val metaRecurring = SmsIntelligenceEngine.analyze(
+            smsId = 208L,
+            address = "AD-TATACD-S",
+            senderName = null,
+            body = "Dear Cardholder, your payment of INR. 1011.46 at MetaPlatformsIrelandLimited is due on 02/12/2026 and will be processed through your credit card ending 4821. To opt-out visit https://sihub.in/managesi. T&C apply.",
+            timestamp = fixedNow
+        )
+        assertEquals(SmsCategory.TRANSACTIONS, metaRecurring.category)
+        assertEquals("Tata Card", metaRecurring.senderName)
+        assertEquals(ReminderType.BILL, metaRecurring.metaEntity.reminderType)
+        assertEquals(1011.46, metaRecurring.metaEntity.reminderAmount ?: 0.0, 0.001)
+        assertEquals("02/12/2026", metaRecurring.metaEntity.reminderDueDate)
+        assertNull(metaRecurring.metaEntity.txnAmount)
+        assertNull(metaRecurring.metaEntity.offerBrand)
+        assertNull(metaRecurring.metaEntity.offerDiscount)
+
+        val anthropicMandate = SmsIntelligenceEngine.analyze(
+            smsId = 209L,
+            address = "AX-TATACD-S",
+            senderName = null,
+            body = "Dear Cardholder, your Anthropic e-Mandate payment (SiHub ID: Ycbid9HBgO) for INR 20338.14 is due on 29/11/2026 and requires your approval to be processed. Visit https://sihub.in/approve. T&C apply.",
+            timestamp = fixedNow
+        )
+        assertEquals(SmsCategory.TRANSACTIONS, anthropicMandate.category)
+        assertEquals("Tata Card", anthropicMandate.senderName)
+        assertEquals(ReminderType.BILL, anthropicMandate.metaEntity.reminderType)
+        assertEquals(20338.14, anthropicMandate.metaEntity.reminderAmount ?: 0.0, 0.001)
+        assertEquals("29/11/2026", anthropicMandate.metaEntity.reminderDueDate)
+        assertEquals("ID Ycbid9HBgO", anthropicMandate.metaEntity.reminderRefCode)
+        assertNull(anthropicMandate.metaEntity.txnAmount)
+        assertNull(anthropicMandate.metaEntity.offerBrand)
+
+        val cardPaymentReceipt = SmsIntelligenceEngine.analyze(
+            smsId = 210L,
+            address = "AD-TATACD-S",
+            senderName = null,
+            body = "Dear Cardholder, we have received your payment of INR. 15,240.00 towards your Tata Card ending 4821. T&C apply.",
+            timestamp = fixedNow
+        )
+        assertEquals(SmsCategory.TRANSACTIONS, cardPaymentReceipt.category)
+        assertEquals("Tata Card", cardPaymentReceipt.senderName)
+        assertEquals(15240.0, cardPaymentReceipt.metaEntity.txnAmount ?: 0.0, 0.001)
+        assertNull(cardPaymentReceipt.metaEntity.reminderType)
+        assertNull(cardPaymentReceipt.metaEntity.offerBrand)
+    }
+
+    @Test
     fun analyze_extractsDeliveryAndReturnPickupReminders() {
         val delivery = SmsIntelligenceEngine.analyze(
             smsId = 206L,

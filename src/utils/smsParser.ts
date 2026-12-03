@@ -16,11 +16,15 @@ import {
 } from './smsMlClassifier';
 
 const BANK_SENDER_PATTERNS: Array<{ pattern: RegExp; name: string }> = [
+  { pattern: /TATACD|TATA\s*CARD/i, name: 'Tata Card' },
+  { pattern: /SBICRD|SBI\s*CARD/i, name: 'SBI Card' },
   { pattern: /HDFC/i, name: 'HDFC Bank' },
   { pattern: /ICICI/i, name: 'ICICI Bank' },
   { pattern: /SBI/i, name: 'State Bank of India' },
   { pattern: /AXIS/i, name: 'Axis Bank' },
   { pattern: /KOTAK/i, name: 'Kotak Mahindra Bank' },
+  { pattern: /ONECARD|ONECAR/i, name: 'OneCard' },
+  { pattern: /AUBANK|AUFB/i, name: 'AU Bank' },
   { pattern: /AMEX/i, name: 'American Express' },
   { pattern: /CHASE/i, name: 'Chase Bank' },
   { pattern: /CITI/i, name: 'Citibank' },
@@ -91,7 +95,7 @@ export function inferSenderDisplayName(senderId: string, providedName?: string):
 }
 
 function detectCurrency(text: string): '₹' | '$' | '€' | '£' {
-  if (/(?:₹|\bRs\.?|\bINR\b)/i.test(text)) return '₹';
+  if (/(?:₹|\bRs\.?|\bINR\.?(?=\s|\d|$))/i.test(text)) return '₹';
   if (/(?:\$|\bUSD\b)/i.test(text)) return '$';
   if (/(?:€|\bEUR\b)/i.test(text)) return '€';
   if (/(?:£|\bGBP\b)/i.test(text)) return '£';
@@ -127,7 +131,7 @@ function classifyExpenseCategory(text: string, merchant: string, isCredit: boole
   return 'Other';
 }
 
-const OTP_CURRENCY_PREFIX_REGEX = /(?:₹|Rs\.?|INR|\$|USD|€|£)\s*\d/i;
+const OTP_CURRENCY_PREFIX_REGEX = /(?:₹|Rs\.?|INR\.?|\$|USD|€|£)\s*\d/i;
 const OTP_NON_OTP_PREFIX_REGEX =
   /(?:ending(?:\s+in)?|a\/c|acct|account|card|xx+|x{2,4}|ref(?:\s*no\.?)?|order(?:\s*id)?|txn|utr|call|dial|helpline|toll[\s-]?free|no\.)\s*[:#-]*\s*$/i;
 const SOFT_AUTH_CONTEXT_REGEX =
@@ -307,13 +311,18 @@ export function extractTransaction(
   const isCredit = /\b(credited|received|deposited|refund(?:ed)?|salary\s+credited|cashback\s+credited)\b/i.test(body);
   if (!isDebit && !isCredit) return undefined;
 
-  // Ignore "bill due" notices unless "paid" is present
-  if (/\b(bill\s+of|statement\s+generated|total\s+due|min\s+due)\b/i.test(body) && !/\b(paid|debited|received)\b/i.test(body)) {
+  // Ignore upcoming / pre-debit / e-Mandate / "bill due" notices unless actually paid/debited/received/credited
+  if (
+    /\b(e-?mandate\s+payment|will\s+be\s+(?:debited|auto-?debited|deducted|processed)|requires\s+your\s+approval|is\s+due\s+on|scheduled\s+for)\b/i.test(body)
+  ) {
+    return undefined;
+  }
+  if (/\b(bill\s+of|statement\s+generated|total\s+due|min\s+due)\b/i.test(body) && !/\b(paid|debited|received|credited)\b/i.test(body)) {
     return undefined;
   }
 
   const currency = detectCurrency(body);
-  const amountRegex = /(?:₹|Rs\.?|INR|\$|USD|€|EUR|£|GBP)\s*([0-9][0-9,]*(?:\.\d{1,2})?)/i;
+  const amountRegex = /(?:₹|Rs\.?|INR\.?|\$|USD|€|EUR|£|GBP)\s*([0-9][0-9,]*(?:\.\d{1,2})?)/i;
   const amountMatch = body.match(amountRegex);
   if (!amountMatch) return undefined;
 
@@ -321,7 +330,7 @@ export function extractTransaction(
   if (amount <= 0) return undefined;
 
   const balanceMatch = body.match(
-    /(?:avl\.?\s*bal|avail(?:able)?\s*bal(?:ance)?|bal(?:ance)?(?:\s*is)?|closing\s*bal)[:\s]*(?:₹|Rs\.?|INR|\$|USD|€|£)?\s*([0-9][0-9,]*(?:\.\d{1,2})?)/i
+    /(?:avl\.?\s*bal|avail(?:able)?\s*bal(?:ance)?|bal(?:ance)?(?:\s*is)?|closing\s*bal)[:\s]*(?:₹|Rs\.?|INR\.?|\$|USD|€|£)?\s*([0-9][0-9,]*(?:\.\d{1,2})?)/i
   );
   const balance = balanceMatch ? parseAmountNumber(balanceMatch[1]) : undefined;
 
@@ -412,23 +421,38 @@ export function extractReminder(
     };
   }
 
-  // 3. Bill due reminder
-  if (/\b(bill|statement|emi|premium|electricity|broadband|postpaid|credit\s+card)\b/i.test(body) && /\b(due|pay\s+by|last\s+date|due\s+date|before)\b/i.test(body)) {
-    const amountMatch = body.match(/(?:₹|Rs\.?|INR|\$|USD|€|£)\s*([0-9][0-9,]*(?:\.\d{1,2})?)/i);
-    const dateMatch = body.match(/(?:due(?:\s+date|\s+by|\s+on)?|pay\s+by|before)[:\s]*(\d{1,2}[-\s](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:[-\s]\d{2,4})?|\d{1,2}\/\d{1,2}\/\d{2,4})/i);
+  // 3. Bill & e-Mandate payment due reminder (excluding already-paid confirmations)
+  const isBillAlreadyPaid =
+    /\b(thank\s+you\s+for\s+(?:your\s+)?(?:the\s+)?payment|we\s+have\s+received\s+(?:your\s+)?payment|payment\s+(?:of\s+[^\n]{0,24}\s+)?(?:received|successful|credited|processed|confirmed)|bill\s+(?:has\s+been\s+)?paid|successfully\s+paid|has\s+been\s+paid|paid\s+successfully|auto-?debited\s+successfully|received\s+towards\s+your)\b/i.test(body);
+  if (
+    !isBillAlreadyPaid &&
+    /\b(bill|statement|emi|premium|electricity|broadband|postpaid|credit\s+card|cardholder|e-?mandate|standing\s+instruction|sihub|autopay|auto-?debit|recurring\s+payment)\b/i.test(body) &&
+    /\b(due|pay\s+by|last\s+date|due\s+date|before|payable)\b/i.test(body)
+  ) {
+    const amountMatch = body.match(/(?:₹|Rs\.?|INR\.?|\$|USD|€|EUR|£|GBP)\s*([0-9][0-9,]*(?:\.\d{1,2})?)/i);
+    const dateMatch = body.match(/(?:due(?:\s+date|\s+by|\s+on)?|pay\s+by|before)[:\s]*(\d{1,2}[-\s/](?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:[-\s/]\d{2,4})?|\d{1,2}[-\s/]\d{2,4}))/i);
+    const sihubMatch = body.match(/(?:SiHub\s+ID|Mandate\s+ID)[:\s#-]*([A-Za-z0-9-]{4,18})/i);
     const acctMatch = body.match(/(?:a\/c|card|id|no\.?)[:\s#-]*([A-Z0-9*xX]{4,12})/i);
 
     return {
       id: `rem-${messageId}`,
       messageId,
       type: 'bill',
-      title: `${senderName} Bill Due`,
-      subtitle: /\bcredit\s+card\b/i.test(body) ? 'Credit Card Statement' : /\bfiber|broadband\b/i.test(body) ? 'Internet Bill' : /\belectric|power\b/i.test(body) ? 'Electricity Utility' : 'Monthly Bill',
+      title: `${senderName} Payment Due`,
+      subtitle: /\be-?mandate|sihub|standing\s+instruction\b/i.test(body)
+        ? 'Credit Card e-Mandate'
+        : /\bcredit\s+card|cardholder\b/i.test(body)
+        ? 'Credit Card Payment'
+        : /\bfiber|broadband\b/i.test(body)
+        ? 'Internet Bill'
+        : /\belectric|power\b/i.test(body)
+        ? 'Electricity Utility'
+        : 'Monthly Bill',
       dueDate: dateMatch ? dateMatch[1] : 'Due soon',
       dueTimestamp: timestamp + 3 * 24 * 60 * 60 * 1000,
       amount: amountMatch ? parseAmountNumber(amountMatch[1]) : undefined,
       currency,
-      referenceCode: acctMatch ? `Acct ${acctMatch[1]}` : undefined,
+      referenceCode: sihubMatch ? `ID ${sihubMatch[1]}` : acctMatch ? `Acct ${acctMatch[1]}` : undefined,
       metaLine: 'Auto-detected from SMS',
       completed: false,
     };
@@ -550,7 +574,13 @@ export function classifySmsMessage(
   const autoExtractFinance = options.autoExtractFinance ?? true;
   const autoExtractReminders = options.autoExtractReminders ?? true;
   const senderKind = classifySenderKind(input.senderId);
-  const isSavedContact = Boolean(input.senderName && senderKind === 'personal_number');
+  const trimmedProvidedName = input.senderName?.trim();
+  const isSavedContact = Boolean(
+    trimmedProvidedName &&
+      senderKind === 'personal_number' &&
+      trimmedProvidedName !== input.senderId.trim() &&
+      /[A-Za-z]/.test(trimmedProvidedName)
+  );
   const isKnownBank = BANK_SENDER_PATTERNS.some((b) => b.pattern.test(input.senderId));
   const threadId = normalizeThreadId(input.senderId);
   const senderName = inferSenderDisplayName(input.senderId, input.senderName);
@@ -586,7 +616,7 @@ export function classifySmsMessage(
   const transaction = isSpam ? undefined : rawTxn;
   const reminder = isSpam ? undefined : rawReminder;
   const offer =
-    direction === 'incoming' && !isSpam && !otp && !transaction
+    direction === 'incoming' && detectedCategory === 'promotions' && !otp && !transaction && !reminder
       ? extractOffer(input.id, input.body, senderName, input.timestamp)
       : undefined;
 

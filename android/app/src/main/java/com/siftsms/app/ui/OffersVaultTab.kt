@@ -84,7 +84,8 @@ fun OffersVaultTab(
             .filter {
                 it.meta.offerBrand != null &&
                     !it.meta.offerDismissed &&
-                    it.meta.detectedCategory != SmsCategory.SPAM
+                    it.meta.detectedCategory == SmsCategory.PROMOTIONS &&
+                    it.meta.reminderType == null
             }
             .sortedByDescending { it.timestamp }
     }
