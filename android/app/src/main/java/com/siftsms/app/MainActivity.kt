@@ -1,9 +1,12 @@
 package com.siftsms.app
 
 import android.Manifest
+import android.content.ClipData
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,6 +16,9 @@ import com.siftsms.app.telephony.DefaultSmsRoleHelper
 import com.siftsms.app.ui.MainViewModel
 import com.siftsms.app.ui.SiftSmsRoot
 import com.siftsms.app.ui.SmsOrganizer2Theme
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
 
@@ -22,6 +28,9 @@ class MainActivity : ComponentActivity() {
     private val defaultSmsRoleLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
+        if (DefaultSmsRoleHelper.isDefaultSmsApp(this)) {
+            requestRuntimePermissions(includeSms = false)
+        }
         viewModel.refreshState()
     }
 
@@ -46,7 +55,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         handleIncomingIntent(intent)
-        requestRuntimePermissions()
+
+        if (DefaultSmsRoleHelper.isDefaultSmsApp(this)) {
+            requestRuntimePermissions(includeSms = false)
+        } else {
+            // Request Default SMS role first; Android automatically grants SMS permissions
+            // when ROLE_SMS is held and avoids Android 14/15 restricted-setting auto-denial.
+            requestDefaultSmsRole()
+        }
 
         setContent {
             SmsOrganizer2Theme {
@@ -54,11 +70,53 @@ class MainActivity : ComponentActivity() {
                     viewModel = viewModel,
                     initialAddress = deepLinkAddress.value,
                     onRequestDefaultSms = { requestDefaultSmsRole() },
-                    onExportXmlClick = { exportXmlLauncher.launch("sms-organizer2-backup.xml") },
-                    onImportXmlClick = { importXmlLauncher.launch(arrayOf("text/xml", "application/xml")) }
+                    onOpenAppSettings = { openAppInfoSettings() },
+                    onBackupToDriveClick = {
+                        viewModel.prepareDriveBackup { uri -> launchSaveToGoogleDrive(uri) }
+                    },
+                    onExportXmlClick = {
+                        val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                        exportXmlLauncher.launch("sms-organizer2-backup-$stamp.xml")
+                    },
+                    onImportXmlClick = {
+                        // Include */* because Google Drive sometimes serves XML backups as octet-stream
+                        importXmlLauncher.launch(arrayOf("text/xml", "application/xml", "*/*"))
+                    }
                 )
             }
         }
+    }
+
+    private fun launchSaveToGoogleDrive(uri: Uri) {
+        val driveIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/xml"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "SMS Organizer2 Backup")
+            clipData = ClipData.newRawUri("SMS Organizer2 Backup", uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            setPackage("com.google.android.apps.docs")
+        }
+        try {
+            startActivity(driveIntent)
+        } catch (_: Exception) {
+            val fallback = Intent(Intent.ACTION_SEND).apply {
+                type = "application/xml"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "SMS Organizer2 Backup")
+                clipData = ClipData.newRawUri("SMS Organizer2 Backup", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(fallback, "Backup SMS to Google Drive"))
+        }
+    }
+
+    private fun openAppInfoSettings() {
+        startActivity(
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", packageName, null)
+            )
+        )
     }
 
     override fun onResume() {
@@ -90,14 +148,18 @@ class MainActivity : ComponentActivity() {
         val roleIntent = DefaultSmsRoleHelper.createRequestDefaultSmsIntent(this)
         if (roleIntent != null) {
             defaultSmsRoleLauncher.launch(roleIntent)
+        } else {
+            requestRuntimePermissions(includeSms = true)
         }
     }
 
-    private fun requestRuntimePermissions() {
+    private fun requestRuntimePermissions(includeSms: Boolean) {
         val required = buildList {
-            add(Manifest.permission.READ_SMS)
-            add(Manifest.permission.RECEIVE_SMS)
-            add(Manifest.permission.SEND_SMS)
+            if (includeSms) {
+                add(Manifest.permission.READ_SMS)
+                add(Manifest.permission.RECEIVE_SMS)
+                add(Manifest.permission.SEND_SMS)
+            }
             add(Manifest.permission.READ_CONTACTS)
             add(Manifest.permission.READ_PHONE_STATE)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

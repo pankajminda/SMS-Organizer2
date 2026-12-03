@@ -60,15 +60,19 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                     )
                     val smsId = insertedUri?.lastPathSegment?.toLongOrNull() ?: timestamp
 
-                    // 2. Run on-device intelligence (category, OTP, bank txn, reminder, offer)
+                    // 2. Run on-device ML intelligence (sender identity + keyword scoring + historical interactions)
                     val contactName = repo.resolveContactName(address)
+                    val interaction = repo.buildSingleSenderInteractionProfile(address)
                     val parsed = SmsIntelligenceEngine.analyze(
                         smsId = smsId,
                         address = address,
                         senderName = contactName,
                         body = fullBody,
                         timestamp = timestamp,
-                        customRules = rules
+                        customRules = rules,
+                        isSavedContact = !contactName.isNullOrBlank(),
+                        interactionProfile = interaction,
+                        mlClassifier = app.mlClassifier
                     )
 
                     // 3. Persist extracted metadata in Room

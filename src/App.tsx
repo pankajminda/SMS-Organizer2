@@ -45,6 +45,7 @@ import {
   normalizeThreadId,
   pickAvatarTone,
 } from './utils/smsParser';
+import { smsMlClassifier } from './utils/smsMlClassifier';
 
 const STORAGE_KEY = 'sift_sms_state_v1';
 
@@ -301,7 +302,7 @@ export default function App() {
   }, [allThreads]);
 
   const filteredThreads = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const terms = searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return allThreads.filter((t) => {
       if (activeFilter === 'archived') {
         if (!t.meta.archived) return false;
@@ -316,11 +317,14 @@ export default function App() {
 
       if (unreadOnly && t.unreadCount === 0) return false;
 
-      if (q) {
-        const hitName = t.meta.senderName.toLowerCase().includes(q);
-        const hitSender = t.meta.senderId.toLowerCase().includes(q);
-        const hitMsg = t.messages.some((m) => m.body.toLowerCase().includes(q));
-        if (!hitName && !hitSender && !hitMsg) return false;
+      if (terms.length > 0) {
+        const senderText = `${t.meta.senderName} ${t.meta.senderId}`.toLowerCase();
+        const hitSender = terms.every((term) => senderText.includes(term));
+        const hitMsg = t.messages.some((m) => {
+          const bodyLower = m.body.toLowerCase();
+          return terms.every((term) => bodyLower.includes(term));
+        });
+        if (!hitSender && !hitMsg) return false;
       }
 
       return true;
@@ -567,11 +571,18 @@ export default function App() {
   };
 
   const handleToggleBlockThread = (threadId: string) => {
+    const currentlyBlocked = Boolean(threadMeta[threadId]?.blocked);
     patchThreadMeta(threadId, (m) => ({
       ...m,
       blocked: !m.blocked,
       categoryOverride: !m.blocked ? 'spam' : undefined,
     }));
+    if (!currentlyBlocked) {
+      messages
+        .filter((m) => m.threadId === threadId && m.direction === 'incoming')
+        .slice(-5)
+        .forEach((m) => smsMlClassifier.trainOnExample(threadId, m.body, 'spam', 3.5));
+    }
   };
 
   const handleMarkThreadUnread = (threadId: string) => {
@@ -596,7 +607,11 @@ export default function App() {
       categoryOverride: category,
       blocked: category === 'spam' ? m.blocked : false,
     }));
-    showToast(`Moved sender to ${category}`);
+    messages
+      .filter((m) => m.threadId === threadId && m.direction === 'incoming')
+      .slice(-5)
+      .forEach((m) => smsMlClassifier.trainOnExample(threadId, m.body, category, 3.0));
+    showToast(`Moved sender to ${category} & trained ML model`);
   };
 
   // Multi-select batch actions

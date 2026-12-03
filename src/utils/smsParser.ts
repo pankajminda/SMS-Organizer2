@@ -9,6 +9,11 @@ import {
   SmsCategory,
   SmsMessage,
 } from '../types/sms';
+import {
+  SenderInteractionProfile,
+  SenderKind,
+  smsMlClassifier,
+} from './smsMlClassifier';
 
 const BANK_SENDER_PATTERNS: Array<{ pattern: RegExp; name: string }> = [
   { pattern: /HDFC/i, name: 'HDFC Bank' },
@@ -121,23 +126,27 @@ function classifyExpenseCategory(text: string, merchant: string, isCredit: boole
 }
 
 export function extractOtp(body: string, senderName: string, timestamp: number): ParsedOtp | undefined {
-  const otpKeywordRegex = /\b(otp|one[\s-]?time[\s-]?password|verification\s?code|security\s?code|passcode|login\s?code|auth\s?code|pin\s?for|code\s?is)\b/i;
+  const otpKeywordRegex =
+    /(<#>|\b(?:otp|one[\s-]?time[\s-]?(?:password|pin|code)|verification\s+code|confirmation\s+(?:pin|code)|security\s+code|passcode|login\s+code|auth(?:entication)?\s+code|delivery\s+(?:otp|pin|code)|code\s+is)\b)/i;
   if (!otpKeywordRegex.test(body)) return undefined;
 
-  // Match 4 to 8 digit codes near OTP context, avoiding currency amounts or dates
-  const explicitMatch =
-    body.match(/(?:otp|code|passcode|pin)(?:\s+is|\s*[:#-])?\s*(\d{4,8})\b/i) ||
-    body.match(/\b(\d{4,8})\b(?=\s+(?:is\s+your|as\s+your|for\s+verifying|valid\s+for))/i) ||
-    body.match(/\b(\d{6})\b/) ||
-    body.match(/\b(\d{4,5})\b/);
+  const beforeContext = body.match(
+    /(?:<#>\s*|\buse\s+|\benter\s+)?\b(\d{4,8})\b(?=\s+(?:is\s+(?:your|the|a)|as\s+(?:your|the)|for\s+(?:verifying|login|your|confirming)|to\s+(?:verify|confirm)))/i
+  );
+  const afterContext = body.match(
+    /(?:otp|verification\s+code|confirmation\s+pin|confirmation\s+code|security\s+code|login\s+code|passcode|code|pin)(?:\s+(?:for\s+\w+|to\s+\w+)){0,3}(?:\s+is|\s*[:#=-])?\s*(?:[A-Z]-)?(\d{4,8})\b/i
+  );
+  const retrieverMatch = body.match(/<#>[^\d]{0,24}\b(\d{4,8})\b/);
+  const fallbackMatch = body.match(/\b(\d{6})\b/) || body.match(/\b(\d{4,5})\b/);
 
-  if (!explicitMatch) return undefined;
+  const code = beforeContext?.[1] || afterContext?.[1] || retrieverMatch?.[1] || fallbackMatch?.[1];
+  if (!code) return undefined;
 
   const minMatch = body.match(/valid\s+(?:for\s+)?(\d+)\s*(min|minute|mins|minutes)/i);
-  const mins = minMatch ? parseInt(minMatch[1], 10) : 10;
+  const mins = minMatch ? parseInt(minMatch[1], 10) : 15;
 
   return {
-    code: explicitMatch[1],
+    code,
     service: senderName,
     expiresAt: timestamp + mins * 60 * 1000,
   };
@@ -336,16 +345,36 @@ export function extractOffer(
   };
 }
 
-export function detectSpam(body: string, senderId: string): boolean {
-  const spamPatterns = [
-    /\b(congratulations!?\s+you\s+(?:have\s+)?won|lottery|jackpot|claim\s+your\s+prize)\b/i,
-    /\b(kyc\s+(?:expired|suspended|blocked)|account\s+will\s+be\s+blocked\s+today|update\s+pan\s+immediately)\b/i,
-    /\b(earn\s+(?:₹|rs\.?|\$)?\s*\d{4,6}\s*(?:daily|per\s+day|from\s+home)|part[\s-]?time\s+job\s+whatsapp)\b/i,
-    /\b(instant\s+loan\s+without\s+cibil|100%\s+guaranteed\s+stock\s+tips)\b/i,
-  ];
-  if (spamPatterns.some((p) => p.test(body))) return true;
-  if (/SPAM|SCAM|LOANBOT/i.test(senderId)) return true;
-  return false;
+function classifySenderKind(senderId: string): SenderKind {
+  const trimmed = senderId.trim();
+  const upper = trimmed.toUpperCase();
+  if (upper.endsWith('-P')) return 'trai_promo';
+  if (upper.endsWith('-T') || upper.endsWith('-G')) return 'trai_transactional';
+  if (upper.endsWith('-S')) return 'trai_service';
+  if (/[A-Za-z]/.test(trimmed)) return 'shortcode_or_brand';
+
+  const digits = trimmed.replace(/\D/g, '');
+  if (digits.length < 10) return 'shortcode_or_brand';
+
+  let local10: string | null = null;
+  if (digits.length === 12 && digits.startsWith('91')) local10 = digits.slice(2);
+  else if (digits.length === 11 && digits.startsWith('0')) local10 = digits.slice(1);
+  else if (digits.length === 10) local10 = digits;
+
+  if (local10) {
+    if (local10.startsWith('140')) return 'trai_promo';
+    if (local10.startsWith('160')) return 'trai_transactional';
+    if (/^(1800|1860|1900)/.test(local10)) return 'shortcode_or_brand';
+    if (/^[6-9]/.test(local10) || (trimmed.startsWith('+') && !trimmed.startsWith('+91'))) {
+      return 'personal_number';
+    }
+    return 'shortcode_or_brand';
+  }
+
+  if (trimmed.startsWith('+') && digits.length >= 10 && digits.length <= 15) {
+    return 'personal_number';
+  }
+  return 'shortcode_or_brand';
 }
 
 export function classifySmsMessage(
@@ -363,44 +392,54 @@ export function classifySmsMessage(
     deliveryStatus?: 'sent' | 'delivered' | 'scheduled';
   },
   customRules: CustomRule[] = [],
-  options: { autoExtractFinance?: boolean; autoExtractReminders?: boolean } = {}
+  options: {
+    autoExtractFinance?: boolean;
+    autoExtractReminders?: boolean;
+    interaction?: SenderInteractionProfile;
+  } = {}
 ): SmsMessage {
   const autoExtractFinance = options.autoExtractFinance ?? true;
   const autoExtractReminders = options.autoExtractReminders ?? true;
+  const senderKind = classifySenderKind(input.senderId);
+  const isSavedContact = Boolean(input.senderName && senderKind === 'personal_number');
+  const isKnownBank = BANK_SENDER_PATTERNS.some((b) => b.pattern.test(input.senderId));
   const threadId = normalizeThreadId(input.senderId);
   const senderName = inferSenderDisplayName(input.senderId, input.senderName);
   const direction = input.direction ?? 'incoming';
 
-  const otp = direction === 'incoming' ? extractOtp(input.body, senderName, input.timestamp) : undefined;
-  const transaction =
+  const rawOtp = direction === 'incoming' ? extractOtp(input.body, senderName, input.timestamp) : undefined;
+  const rawTxn =
     direction === 'incoming' && autoExtractFinance
       ? extractTransaction(input.body, input.senderId, senderName)
       : undefined;
-  const reminder =
+  const rawReminder =
     direction === 'incoming' && autoExtractReminders
       ? extractReminder(input.id, input.body, senderName, input.timestamp)
       : undefined;
-  const offer = direction === 'incoming' ? extractOffer(input.id, input.body, senderName, input.timestamp) : undefined;
-  const isSpam = direction === 'incoming' ? detectSpam(input.body, input.senderId) : false;
 
-  // Determine base category
-  let detectedCategory: SmsCategory = 'personal';
-  const looksLikeShortcode = !/^\+?\d[\d\s()-]{6,}$/.test(input.senderId.trim());
+  const prediction = smsMlClassifier.classify({
+    address: input.senderId,
+    normalizedAddress: threadId,
+    body: input.body,
+    senderKind,
+    isSavedContact,
+    isKnownBank,
+    isOutgoing: direction === 'outgoing',
+    hasOtp: Boolean(rawOtp),
+    hasTransaction: Boolean(rawTxn),
+    hasReminder: Boolean(rawReminder),
+    interaction: options.interaction,
+  });
 
-  if (isSpam) {
-    detectedCategory = 'spam';
-  } else if (transaction || otp || reminder) {
-    detectedCategory = 'transactions';
-  } else if (offer || /\b(sale|offer|discount|unsubscribe|reply\s+stop|shop\s+now|limited\s+period|promo)\b/i.test(input.body)) {
-    detectedCategory = 'promotions';
-  } else if (looksLikeShortcode && direction === 'incoming') {
-    // Non-phone-number sender IDs default to transactions if alert-like, otherwise promotions
-    detectedCategory = /\b(order|delivery|account|statement|booked|alert|receipt|verified)\b/i.test(input.body)
-      ? 'transactions'
-      : 'promotions';
-  } else {
-    detectedCategory = 'personal';
-  }
+  let detectedCategory: SmsCategory = prediction.category;
+  const isSpam = detectedCategory === 'spam';
+  const otp = isSpam ? undefined : rawOtp;
+  const transaction = isSpam ? undefined : rawTxn;
+  const reminder = isSpam ? undefined : rawReminder;
+  const offer =
+    direction === 'incoming' && !isSpam && !otp && !transaction
+      ? extractOffer(input.id, input.body, senderName, input.timestamp)
+      : undefined;
 
   let autoStarred = Boolean(input.starred);
 

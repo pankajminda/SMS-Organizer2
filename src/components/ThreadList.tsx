@@ -73,6 +73,55 @@ function categoryLabel(cat: SmsCategory): string {
   }
 }
 
+function getSearchTerms(query: string): string[] {
+  return query
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+function buildMatchSnippet(body: string, terms: string[]): string {
+  if (terms.length === 0 || body.length <= 90) return body;
+  const lower = body.toLowerCase();
+  let earliest = -1;
+  for (const term of terms) {
+    const idx = lower.indexOf(term.toLowerCase());
+    if (idx !== -1 && (earliest === -1 || idx < earliest)) {
+      earliest = idx;
+    }
+  }
+  if (earliest <= 42) return body;
+  const start = Math.max(0, earliest - 26);
+  const spaceAfter = body.indexOf(' ', start);
+  const cleanStart = spaceAfter !== -1 && spaceAfter < earliest ? spaceAfter + 1 : start;
+  return `…${body.slice(cleanStart)}`;
+}
+
+function renderHighlightedText(text: string, terms: string[]): React.ReactNode {
+  if (terms.length === 0 || !text) return text;
+  const escaped = terms
+    .slice()
+    .sort((a, b) => b.length - a.length)
+    .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const regex = new RegExp(`(${escaped.join('|')})`, 'gi');
+  const parts = text.split(regex);
+  if (parts.length === 1) return text;
+
+  const lowerSet = new Set(terms.map((t) => t.toLowerCase()));
+  return parts.map((part, idx) =>
+    lowerSet.has(part.toLowerCase()) ? (
+      <mark
+        key={idx}
+        className="bg-blue-100 dark:bg-blue-500/30 text-blue-950 dark:text-blue-100 font-semibold rounded px-0.5"
+      >
+        {part}
+      </mark>
+    ) : (
+      <React.Fragment key={idx}>{part}</React.Fragment>
+    )
+  );
+}
+
 export const ThreadList: React.FC<ThreadListProps> = ({
   threads,
   activeFilter,
@@ -98,6 +147,7 @@ export const ThreadList: React.FC<ThreadListProps> = ({
   freshOtp,
 }) => {
   const isSelecting = selectedIds.size > 0;
+  const searchTerms = getSearchTerms(searchQuery);
 
   return (
     <div className="flex flex-col h-full bg-white dark:bg-[#0F161E] border-r border-slate-200 dark:border-slate-800/90">
@@ -298,6 +348,20 @@ export const ThreadList: React.FC<ThreadListProps> = ({
             const isActive = thread.meta.threadId === selectedThreadId;
             const isChecked = selectedIds.has(thread.meta.threadId);
             const last = thread.lastMessage;
+            const matchedMessage =
+              searchTerms.length > 0
+                ? [...thread.messages]
+                    .reverse()
+                    .find((m) =>
+                      searchTerms.every((term) =>
+                        m.body.toLowerCase().includes(term.toLowerCase())
+                      )
+                    ) || last
+                : last;
+            const previewText =
+              searchTerms.length > 0
+                ? buildMatchSnippet(matchedMessage.body, searchTerms)
+                : last.body;
             const isUnread = thread.unreadCount > 0;
             const hasFreshOtp = Boolean(last.otp && Date.now() < last.otp.expiresAt + 60 * 60 * 1000);
 
@@ -349,7 +413,7 @@ export const ThreadList: React.FC<ThreadListProps> = ({
                             : 'font-semibold text-slate-800 dark:text-slate-200'
                         }`}
                       >
-                        {thread.meta.senderName}
+                        {renderHighlightedText(thread.meta.senderName, searchTerms)}
                       </span>
                       {thread.meta.pinned && (
                         <Pin className="w-3 h-3 text-slate-400 shrink-0" aria-label="Pinned" />
@@ -368,11 +432,11 @@ export const ThreadList: React.FC<ThreadListProps> = ({
                           : 'text-slate-500 dark:text-slate-400'
                       }`}
                     >
-                      {formatRelativeTime(last.timestamp)}
+                      {formatRelativeTime(matchedMessage.timestamp)}
                     </span>
                   </div>
 
-                  {/* Clean Preview Line */}
+                  {/* Clean Preview Line with Search Highlighting */}
                   <p
                     className={`text-xs leading-relaxed line-clamp-2 ${
                       isUnread
@@ -380,8 +444,8 @@ export const ThreadList: React.FC<ThreadListProps> = ({
                         : 'text-slate-500 dark:text-slate-400'
                     }`}
                   >
-                    {last.direction === 'outgoing' ? 'You: ' : ''}
-                    {last.body}
+                    {matchedMessage.direction === 'outgoing' ? 'You: ' : ''}
+                    {renderHighlightedText(previewText, searchTerms)}
                   </p>
 
                   {/* Unboxed Metadata Line + Inline Action */}

@@ -27,26 +27,68 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build Debug APK
-        working-directory: ./android
-        run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Decode Android Release Keystore (if GitHub Secrets configured)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            KEYSTORE_FILE="${GITHUB_WORKSPACE}/android/app/release-keystore.jks"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > "$KEYSTORE_FILE"
+            echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "HAS_RELEASE_KEYSTORE=true" >> "$GITHUB_ENV"
+            echo "Release keystore configured — building signed Release APK."
+          else
+            echo "HAS_RELEASE_KEYSTORE=false" >> "$GITHUB_ENV"
+            echo "Release keystore secrets not set — falling back to Debug APK."
+          fi
 
-      - name: Rename APK for direct install
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk SMS-Organizer2-debug.apk
+      - name: Build Signed Release APK
+        if: env.HAS_RELEASE_KEYSTORE == 'true'
+        working-directory: ./android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ env.ANDROID_KEYSTORE_PATH }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          gradle assembleRelease --no-daemon --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk ../SMS-Organizer2-release.apk
+          echo "APK_FILE=SMS-Organizer2-release.apk" >> "$GITHUB_ENV"
+          echo "APK_ARTIFACT=SMS-Organizer2-release-apk" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=latest-release" >> "$GITHUB_ENV"
+          echo "RELEASE_TITLE=SMS Organizer2 (Signed Release APK)" >> "$GITHUB_ENV"
+
+      - name: Build Debug APK (Fallback)
+        if: env.HAS_RELEASE_KEYSTORE != 'true'
+        working-directory: ./android
+        run: |
+          gradle assembleDebug --no-daemon --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk ../SMS-Organizer2-debug.apk
+          echo "APK_FILE=SMS-Organizer2-debug.apk" >> "$GITHUB_ENV"
+          echo "APK_ARTIFACT=SMS-Organizer2-debug-apk" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=latest-debug" >> "$GITHUB_ENV"
+          echo "RELEASE_TITLE=SMS Organizer2 (Latest Debug APK)" >> "$GITHUB_ENV"
+
+      - name: Clean up temporary keystore file
+        if: always()
+        run: rm -f "${GITHUB_WORKSPACE}/android/app/release-keystore.jks"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SMS-Organizer2-debug-apk
-          path: SMS-Organizer2-debug.apk
+          name: ${{ env.APK_ARTIFACT }}
+          path: ${{ env.APK_FILE }}
           retention-days: 30
 
       - name: Publish Direct Download Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest-debug
-          name: SMS Organizer2 (Latest Debug APK)
-          body: Direct installable Android APK built automatically from main. Download `SMS-Organizer2-debug.apk` directly on your Android phone to install.
-          prerelease: true
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: ${{ env.RELEASE_TITLE }}
+          body: Direct installable Android APK built automatically from main. Download `${{ env.APK_FILE }}` directly on your Android phone to install.
+          prerelease: ${{ env.HAS_RELEASE_KEYSTORE != 'true' }}
           make_latest: true
-          files: SMS-Organizer2-debug.apk
+          files: ${{ env.APK_FILE }}

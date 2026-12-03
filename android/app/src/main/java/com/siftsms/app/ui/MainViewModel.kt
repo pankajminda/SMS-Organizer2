@@ -3,7 +3,11 @@ package com.siftsms.app.ui
 import android.app.Application
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.database.ContentObserver
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.provider.Telephony
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -11,6 +15,7 @@ import androidx.work.WorkManager
 import com.siftsms.app.SiftSmsApplication
 import com.siftsms.app.backup.SmsBackupManager
 import com.siftsms.app.data.CleanupConfig
+import com.siftsms.app.data.ContactEntry
 import com.siftsms.app.data.CustomRuleEntity
 import com.siftsms.app.data.ScheduledSmsEntity
 import com.siftsms.app.data.SmsCategory
@@ -20,11 +25,15 @@ import com.siftsms.app.data.ThreadMetaEntity
 import com.siftsms.app.telephony.ActiveSimInfo
 import com.siftsms.app.telephony.DefaultSmsRoleHelper
 import com.siftsms.app.telephony.SmsSenderManager
+import com.siftsms.app.workers.MlClassificationWorker
 import com.siftsms.app.workers.ScheduledSmsWorker
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -39,11 +48,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isDefaultSms = MutableStateFlow(DefaultSmsRoleHelper.isDefaultSmsApp(application))
     val isDefaultSms: StateFlow<Boolean> = _isDefaultSms
 
+    private val _hasReadSmsPermission = MutableStateFlow(repo.hasReadSmsPermission())
+    val hasReadSmsPermission: StateFlow<Boolean> = _hasReadSmsPermission
+
+    private val _isLoading = MutableStateFlow(false)
+    val isLoading: StateFlow<Boolean> = _isLoading
+
+    private val _syncError = MutableStateFlow<String?>(null)
+    val syncError: StateFlow<String?> = _syncError
+
     private val _messages = MutableStateFlow<List<SmsRecord>>(emptyList())
     val messages: StateFlow<List<SmsRecord>> = _messages
 
     private val _activeSims = MutableStateFlow<List<ActiveSimInfo>>(emptyList())
     val activeSims: StateFlow<List<ActiveSimInfo>> = _activeSims
+
+    private val _contacts = MutableStateFlow<List<ContactEntry>>(emptyList())
+    val contacts: StateFlow<List<ContactEntry>> = _contacts
+
+    private var refreshJob: Job? = null
+
+    private val smsObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            refreshState()
+        }
+    }
+
+    init {
+        try {
+            app.contentResolver.registerContentObserver(
+                Telephony.Sms.CONTENT_URI,
+                true,
+                smsObserver
+            )
+        } catch (_: Exception) {
+            // Safe ignore if provider unavailable
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        runCatching { app.contentResolver.unregisterContentObserver(smsObserver) }
+    }
 
     val cleanupConfig: StateFlow<CleanupConfig> = prefs.configFlow.stateIn(
         viewModelScope,
@@ -100,13 +146,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 compareByDescending<SmsThreadSummary> { it.pinned }
                     .thenByDescending { it.lastMessage.timestamp }
             )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun refreshState() {
         _isDefaultSms.value = DefaultSmsRoleHelper.isDefaultSmsApp(app)
+        _hasReadSmsPermission.value = repo.hasReadSmsPermission()
         _activeSims.value = SmsSenderManager.getActiveSims(app)
-        viewModelScope.launch {
-            _messages.value = repo.syncAndLoadAllSms()
+
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
+            _isLoading.value = true
+            _syncError.value = null
+            repo.syncAndLoadAllSmsProgressive { progress ->
+                _hasReadSmsPermission.value = progress.hasReadPermission
+                _messages.value = progress.messages
+                _syncError.value = progress.error
+                if (progress.isComplete) {
+                    _isLoading.value = false
+                }
+            }
+            _contacts.value = repo.getContacts()
+            _isLoading.value = false
         }
     }
 
@@ -117,9 +178,118 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun markThreadUnread(address: String) {
+        viewModelScope.launch {
+            repo.markThreadUnread(address)
+            refreshState()
+        }
+    }
+
+    fun toggleThreadRead(thread: SmsThreadSummary) {
+        if (thread.unreadCount > 0) {
+            markThreadRead(thread.rawAddress)
+        } else {
+            markThreadUnread(thread.rawAddress)
+        }
+    }
+
+    fun deleteMessage(smsId: Long) {
+        viewModelScope.launch {
+            if (!DefaultSmsRoleHelper.isDefaultSmsApp(app)) {
+                Toast.makeText(app, "Set SMS Organizer2 as Default SMS App to delete SMS", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val deleted = repo.deleteSmsByIds(listOf(smsId))
+            refreshState()
+            if (deleted > 0) {
+                Toast.makeText(app, "Message deleted", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun deleteThreads(targetThreads: List<SmsThreadSummary>) {
+        if (targetThreads.isEmpty()) return
+        viewModelScope.launch {
+            if (!DefaultSmsRoleHelper.isDefaultSmsApp(app)) {
+                Toast.makeText(app, "Set SMS Organizer2 as Default SMS App to delete SMS", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val normSet = targetThreads.map { it.normalizedAddress }.toSet()
+            val ids = _messages.value.filter { it.normalizedAddress in normSet }.map { it.id }
+            val deleted = repo.deleteSmsByIds(ids)
+            refreshState()
+            Toast.makeText(app, "Deleted $deleted message(s)", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun batchMarkRead(targetThreads: List<SmsThreadSummary>) {
+        if (targetThreads.isEmpty()) return
+        viewModelScope.launch {
+            targetThreads.forEach { repo.markThreadRead(it.rawAddress) }
+            refreshState()
+            Toast.makeText(app, "Marked ${targetThreads.size} conversation(s) read", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun batchArchive(targetThreads: List<SmsThreadSummary>, archived: Boolean = true) {
+        if (targetThreads.isEmpty()) return
+        viewModelScope.launch {
+            targetThreads.forEach { thread ->
+                repo.upsertThreadMeta(
+                    ThreadMetaEntity(
+                        normalizedAddress = thread.normalizedAddress,
+                        rawAddress = thread.rawAddress,
+                        displayName = thread.displayName,
+                        categoryOverride = thread.category,
+                        pinned = thread.pinned,
+                        archived = archived,
+                        muted = thread.muted,
+                        blocked = thread.blocked
+                    )
+                )
+            }
+            Toast.makeText(
+                app,
+                if (archived) "Archived ${targetThreads.size} conversation(s)" else "Unarchived ${targetThreads.size} conversation(s)",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    fun batchChangeCategory(targetThreads: List<SmsThreadSummary>, category: SmsCategory) {
+        if (targetThreads.isEmpty()) return
+        viewModelScope.launch {
+            targetThreads.forEach { thread ->
+                repo.upsertThreadMeta(
+                    ThreadMetaEntity(
+                        normalizedAddress = thread.normalizedAddress,
+                        rawAddress = thread.rawAddress,
+                        displayName = thread.displayName,
+                        categoryOverride = category,
+                        pinned = thread.pinned,
+                        archived = thread.archived,
+                        muted = thread.muted,
+                        blocked = category == SmsCategory.SPAM
+                    )
+                )
+                val sampleBodies = _messages.value
+                    .filter { it.normalizedAddress == thread.normalizedAddress && !it.isOutgoing }
+                    .map { it.body }
+                repo.recordUserFeedback(thread.normalizedAddress, sampleBodies, category)
+            }
+            MlClassificationWorker.enqueueNow(app)
+            Toast.makeText(
+                app,
+                "Moved ${targetThreads.size} conversation(s) to ${category.name.lowercase().replaceFirstChar { it.uppercase() }}",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
     fun sendSms(address: String, body: String, subscriptionId: Int = -1) {
         viewModelScope.launch {
             SmsSenderManager.sendSms(app, address, body, subscriptionId)
+            MlClassificationWorker.enqueueNow(app)
             refreshState()
         }
     }
@@ -196,18 +366,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         categoryOverride: SmsCategory? = thread.category
     ) {
         viewModelScope.launch {
+            val effectiveCategory = if (blocked) SmsCategory.SPAM else categoryOverride
             repo.upsertThreadMeta(
                 ThreadMetaEntity(
                     normalizedAddress = thread.normalizedAddress,
                     rawAddress = thread.rawAddress,
                     displayName = thread.displayName,
-                    categoryOverride = categoryOverride,
+                    categoryOverride = effectiveCategory,
                     pinned = pinned,
                     archived = archived,
                     muted = muted,
                     blocked = blocked
                 )
             )
+            // Online ML feedback: train model immediately from user correction / block
+            if (effectiveCategory != null && (blocked || effectiveCategory != thread.category)) {
+                val sampleBodies = _messages.value
+                    .filter { it.normalizedAddress == thread.normalizedAddress && !it.isOutgoing }
+                    .map { it.body }
+                repo.recordUserFeedback(
+                    normalizedAddress = thread.normalizedAddress,
+                    sampleBodies = sampleBodies,
+                    targetCategory = effectiveCategory
+                )
+                MlClassificationWorker.enqueueNow(app)
+            }
+        }
+    }
+
+    fun retrainMlClassifierNow() {
+        viewModelScope.launch {
+            _isLoading.value = true
+            runCatching {
+                repo.runBackgroundMlTrainingAndClassification()
+            }.onSuccess { updated ->
+                refreshState()
+                Toast.makeText(
+                    app,
+                    if (updated > 0) "ML updated $updated message categories" else "ML classification is up to date",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }.onFailure { err ->
+                _isLoading.value = false
+                Toast.makeText(app, "ML classification error: ${err.message}", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -260,18 +462,59 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repo.deleteRule(id) }
     }
 
+    fun prepareDriveBackup(onReady: (Uri) -> Unit) {
+        viewModelScope.launch {
+            val current = _messages.value
+            if (current.isEmpty()) {
+                Toast.makeText(app, "No SMS messages loaded yet to back up", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            runCatching {
+                SmsBackupManager.createDriveBackupUri(app, current)
+            }.onSuccess { (uri, count) ->
+                Toast.makeText(app, "Prepared $count messages for Google Drive", Toast.LENGTH_SHORT).show()
+                onReady(uri)
+            }.onFailure { err ->
+                Toast.makeText(app, "Backup failed: ${err.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     fun exportBackupXml(uri: Uri) {
         viewModelScope.launch {
-            val count = SmsBackupManager.exportToXml(app, uri, _messages.value)
-            Toast.makeText(app, "Exported $count messages to XML", Toast.LENGTH_SHORT).show()
+            runCatching {
+                SmsBackupManager.exportToXml(app, uri, _messages.value)
+            }.onSuccess { count ->
+                Toast.makeText(app, "Exported $count messages to XML", Toast.LENGTH_SHORT).show()
+            }.onFailure { err ->
+                Toast.makeText(app, "Export failed: ${err.message}", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
     fun importBackupXml(uri: Uri) {
         viewModelScope.launch {
-            val count = SmsBackupManager.importFromXml(app, uri)
-            refreshState()
-            Toast.makeText(app, "Restored $count messages", Toast.LENGTH_SHORT).show()
+            if (!DefaultSmsRoleHelper.isDefaultSmsApp(app)) {
+                Toast.makeText(
+                    app,
+                    "Set SMS Organizer2 as Default SMS App before restoring messages",
+                    Toast.LENGTH_LONG
+                ).show()
+                return@launch
+            }
+            runCatching {
+                SmsBackupManager.importFromXml(app, uri)
+            }.onSuccess { result ->
+                refreshState()
+                val msg = if (result.skippedDuplicates > 0) {
+                    "Restored ${result.restoredCount} SMS (${result.skippedDuplicates} duplicates skipped)"
+                } else {
+                    "Restored ${result.restoredCount} SMS messages"
+                }
+                Toast.makeText(app, msg, Toast.LENGTH_LONG).show()
+            }.onFailure { err ->
+                Toast.makeText(app, "Restore failed: ${err.message}", Toast.LENGTH_LONG).show()
+            }
         }
     }
 }

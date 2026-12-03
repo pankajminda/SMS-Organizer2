@@ -31,6 +31,9 @@ interface ThreadMetaDao {
     @Query("SELECT * FROM thread_meta")
     fun observeAll(): Flow<List<ThreadMetaEntity>>
 
+    @Query("SELECT * FROM thread_meta")
+    suspend fun getAll(): List<ThreadMetaEntity>
+
     @Query("SELECT * FROM thread_meta WHERE normalizedAddress = :normalized LIMIT 1")
     suspend fun getByAddress(normalized: String): ThreadMetaEntity?
 
