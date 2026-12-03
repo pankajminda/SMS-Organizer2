@@ -395,6 +395,12 @@ object SmsNotificationManager {
                 iconRes = R.drawable.ic_notif_reminder
                 highlightColorRes = R.color.notif_action_blue
             }
+            ReminderType.APPOINTMENT -> {
+                highlightText = meta.reminderDueDate ?: "Upcoming"
+                titleText = meta.reminderTitle ?: "$displayName Reminder"
+                iconRes = R.drawable.ic_notif_reminder
+                highlightColorRes = R.color.notif_action_blue
+            }
         }
 
         val subtitleText = buildString {
@@ -709,7 +715,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     val app = context.applicationContext as? SiftSmsApplication
                     if (app != null) {
                         CoroutineScope(Dispatchers.IO).launch {
-                            runCatching { app.database.parsedSmsDao().deleteByIds(listOf(smsId)) }
+                            runCatching { app.database.parsedSmsMetaDao().deleteByIds(listOf(smsId)) }
                         }
                     }
                     Toast.makeText(context, "SMS deleted", Toast.LENGTH_SHORT).show()
@@ -720,7 +726,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 val app = context.applicationContext as? SiftSmsApplication
                 if (app != null && smsId > 0L) {
                     CoroutineScope(Dispatchers.IO).launch {
-                        runCatching { app.database.parsedSmsDao().setReminderCompleted(smsId, true) }
+                        runCatching { app.database.parsedSmsMetaDao().setReminderCompleted(smsId, true) }
                     }
                 }
                 Toast.makeText(context, "Reminder marked done", Toast.LENGTH_SHORT).show()
