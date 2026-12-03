@@ -6,3 +6,8 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Release signing (never commit)
+*.jks
+*.keystore
+sms-organizer2-release-password.txt
