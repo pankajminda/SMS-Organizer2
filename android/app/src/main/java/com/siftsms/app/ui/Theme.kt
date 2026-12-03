@@ -6,7 +6,6 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import kotlin.math.abs
 
 // Google Gmail standard Material 3 light color palette
 private val GmailLightColorScheme = lightColorScheme(
@@ -92,7 +91,7 @@ fun pickSenderAvatarColor(seed: String): Color {
     for (ch in seed) {
         hash = (hash * 31 + ch.code)
     }
-    return SenderAvatarPalette[abs(hash) % SenderAvatarPalette.size]
+    return SenderAvatarPalette[(hash and 0x7FFFFFFF) % SenderAvatarPalette.size]
 }
 
 @Composable

@@ -654,7 +654,7 @@ class SmsMlClassifier(private val context: Context? = null) {
             "(?:^|\\s|\\[|\\()(?:suspected\\s+spam|potential\\s+spam|likely\\s+spam|spam\\s+alert|spam\\b|\\[spam\\]|spam:)",
             RegexOption.IGNORE_CASE
         )
-        private val SPAM_SENDER_REGEX = Regex("\\b(spam|scam|fraud|loanbot|betting|rummy|casino)\\b", RegexOption.IGNORE_CASE)
+        private val SPAM_SENDER_REGEX = Regex("(spam|scam|fraud|loanbot|betting|rummy|casino)", RegexOption.IGNORE_CASE)
         private val STOCK_TIP_SPAM_REGEX = Regex(
             "\\b(buy\\s+\\d+\\s+qty\\b|nse\\s+cash\\s+above|target\\s+sure\\s+shot|stoploss\\s+(?:rs\\.?|₹)?\\s*\\d+|sure\\s+shot\\s+(?:rs\\.?|₹|target|tips))\\b",
             RegexOption.IGNORE_CASE

@@ -500,7 +500,8 @@ internal fun InboxTab(
 
                     SwipeToDismissBox(
                         state = dismissState,
-                        gesturesEnabled = !isSelectionMode,
+                        enableDismissFromStartToEnd = !isSelectionMode,
+                        enableDismissFromEndToStart = !isSelectionMode,
                         backgroundContent = {
                             val direction = dismissState.dismissDirection
                             val bgColor = when (direction) {

@@ -136,7 +136,7 @@ object SmsIntelligenceEngine {
         RegexOption.IGNORE_CASE
     )
 
-    private val spamSenderRegex = Regex("\\b(spam|scam|fraud|loanbot|betting|rummy|casino)\\b", RegexOption.IGNORE_CASE)
+    private val spamSenderRegex = Regex("(spam|scam|fraud|loanbot|betting|rummy|casino)", RegexOption.IGNORE_CASE)
 
     private val spamPatterns = listOf(
         Regex("\\b(congratulations!?\\s+you\\s+(?:have\\s+)?won|lottery|jackpot|lucky\\s+draw|claim\\s+your\\s+(?:prize|reward|cash)|unclaimed\\s+prize)\\b", RegexOption.IGNORE_CASE),
@@ -266,7 +266,7 @@ object SmsIntelligenceEngine {
 
     // Automated Bank / UPI SIM-binding & device-verification payload detectors (e.g. HDFCUPI, KMBSIMBINDC, CDSLMBPROD, MYCRD, JANPROD, CREDUPI, YESPRODUPI, GODIGITAL, JP7)
     private val simBindingKeywordRegex = Regex(
-        "\\b(simbind\\w*|hdfcupi|hdfcwc[a-z0-9]{8,}|hdfcmbc\\w*|cdslmb\\w*|janprod|mycrd|credupi|yesprodupi|godigital|mbactivate|upireg|mbprod|mobverify|simverify|devverify|iciciupi|axisupi|sbiupi|kotakupi|bhimupi|paytmupi|phonepeupi|gpay\\s+verif)\\b",
+        "\\b([a-z0-9]{0,6}simbind\\w*|hdfcupi|hdfcwc[a-z0-9]{8,}|hdfcmbc\\w*|cdslmb\\w*|janprod|mycrd|credupi|yesprodupi|godigital|mbactivate|upireg|mbprod|mobverify|simverify|devverify|iciciupi|axisupi|sbiupi|kotakupi|bhimupi|paytmupi|phonepeupi|gpay\\s+verif)\\b",
         RegexOption.IGNORE_CASE
     )
     private val simBindingInstructionRegex = Regex(
