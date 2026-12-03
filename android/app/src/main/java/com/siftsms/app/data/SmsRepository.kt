@@ -208,9 +208,12 @@ class SmsRepository(
                     val isHuman = SmsIntelligenceEngine.classifySenderKind(sampleAddr) == SenderKind.PERSONAL_NUMBER ||
                         resolveContactName(sampleAddr) != null
                     if (isHuman) {
-                        incomingBodies.take(4).forEach { row ->
-                            trainingExamples.add(Triple(normAddr, row.body, SmsCategory.PERSONAL to 1.4))
-                        }
+                        incomingBodies
+                            .filterNot { SmsIntelligenceEngine.isAutomatedVerificationPayload(it.body) }
+                            .take(4)
+                            .forEach { row ->
+                                trainingExamples.add(Triple(normAddr, row.body, SmsCategory.PERSONAL to 1.4))
+                            }
                     }
                 }
                 profile.dismissedOfferCount > 0 -> {
@@ -557,10 +560,13 @@ class SmsRepository(
                     }
 
                     val existingCached = cachedMap[id]
-                    // On parser version upgrades, re-parse only the newest 60 SMS inline for instant
-                    // cold startup, and defer older messages to the background MlClassificationWorker.
-                    val shouldUseCached = existingCached != null && (!forceReparse || count >= 60)
-                    if (existingCached != null && forceReparse && count >= 60) {
+                    // On parser version upgrades, re-parse the newest 60 SMS plus any cached PERSONAL or PROMOTIONS rows
+                    // inline for instant accuracy on launch, deferring remaining older rows to background worker.
+                    val shouldUseCached = existingCached != null &&
+                        (!forceReparse || (count >= 60 &&
+                            existingCached.detectedCategory != SmsCategory.PERSONAL &&
+                            existingCached.detectedCategory != SmsCategory.PROMOTIONS))
+                    if (existingCached != null && forceReparse && shouldUseCached) {
                         deferredReparseNeeded = true
                     }
 

@@ -73,7 +73,9 @@ const BASE_FEATURE_WEIGHTS: Record<string, Partial<Record<SmsCategory, number>>>
   per_day: { spam: 1.8 },
   without_cibil: { spam: 3.5 },
   low_cibil: { spam: 3.2 },
-  sure_shot: { spam: 3.0 },
+  sure_shot: { spam: 3.4, transactions: -1.5 },
+  stoploss: { spam: 3.4, transactions: -1.5 },
+  nse_cash: { spam: 3.2, transactions: -1.2 },
   intraday_tips: { spam: 3.2 },
   stock_tips: { spam: 3.0 },
   instant_loan: { spam: 2.1, promotions: 1.2 },
@@ -92,6 +94,17 @@ const BASE_FEATURE_WEIGHTS: Record<string, Partial<Record<SmsCategory, number>>>
   mega_sale: { promotions: 2.9 },
   flash_sale: { promotions: 2.9 },
   festive_sale: { promotions: 2.9 },
+  black_friday: { promotions: 2.8, transactions: -1.0 },
+  trial_point: { promotions: 2.8, transactions: -1.0 },
+  trial_points: { promotions: 2.8, transactions: -1.0 },
+  bonus_points: { promotions: 2.8, transactions: -1.0 },
+  reward_points: { promotions: 2.2, transactions: -0.6 },
+  next_purchase: { promotions: 2.6, transactions: -1.2 },
+  limited_drop: { promotions: 2.5, transactions: -0.8 },
+  book_packages: { promotions: 3.4, transactions: -2.2 },
+  reasonable_rates: { promotions: 2.6, transactions: -1.5 },
+  irctctourism: { promotions: 3.5, transactions: -2.5 },
+  try_now: { promotions: 2.3 },
   shop_now: { promotions: 2.7 },
   order_now: { promotions: 2.4 },
   buy_now: { promotions: 2.5 },
@@ -131,6 +144,16 @@ const BASE_FEATURE_WEIGHTS: Record<string, Partial<Record<SmsCategory, number>>>
   confirmation_pin: { transactions: 3.2 },
   passcode: { transactions: 3.0 },
   broking_debit: { transactions: 3.2 },
+  traded_value: { transactions: 3.8, promotions: -1.8 },
+  stock_exchange: { transactions: 3.2, promotions: -1.2 },
+  cibil: { transactions: 3.8, promotions: -1.8 },
+  credit_score: { transactions: 2.8, promotions: -1.0 },
+  prescription: { transactions: 3.4, promotions: -1.5 },
+  pickup_reminder: { transactions: 3.6, promotions: -1.8 },
+  return_pick: { transactions: 3.0, promotions: -1.2 },
+  paypal: { transactions: 3.2, promotions: -1.5 },
+  kyc: { transactions: 2.4, promotions: -0.8 },
+  account_confirmation: { transactions: 3.4, promotions: -1.5 },
   demat: { transactions: 2.8 },
   cdsl: { transactions: 3.0 },
   nsdl: { transactions: 3.0 },
@@ -219,6 +242,44 @@ class WebSmsMlClassifier {
     this.save();
   }
 
+  public isAutomatedVerificationPayload(body: string): boolean {
+    const trimmed = body.trim();
+    if (!trimmed) return false;
+    if (
+      /\b(simbind\w*|hdfcupi|hdfcwc[a-z0-9]{8,}|hdfcmbc\w*|cdslmb\w*|janprod|mycrd|credupi|yesprodupi|godigital|mbactivate|upireg|mbprod|mobverify|simverify|devverify|iciciupi|axisupi|sbiupi|kotakupi|bhimupi|paytmupi|phonepeupi|gpay\s+verif)\b/i.test(
+        trimmed
+      ) ||
+      /(?:do\s+not\s+(?:edit|modify|alter|delete|change|copy|forward|share)(?:\s+(?:or\s+)?(?:edit|modify|alter|delete|change|copy|forward|share)){0,3}\s+(?:this\s+)?(?:sms|message)|(?:device|sim|mobile\s+number)\s+(?:binding|verification)\s+(?:sms|code|token|message|request))/i.test(
+        trimmed
+      )
+    ) {
+      return true;
+    }
+
+    const withoutUrls = trimmed.replace(/https?:\/\/\S+|www\.\S+/gi, ' ');
+    if (/^\s*[A-Z][A-Z0-9_-]{2,16}(?:\s+|\r?\n)[A-Za-z0-9+/=_#*:.%$!&?()@^~-]{14,}/.test(withoutUrls)) {
+      const secondToken = withoutUrls.trim().split(/\s+/)[1] || '';
+      const digits = (secondToken.match(/\d/g) || []).length;
+      const letters = (secondToken.match(/[A-Za-z]/g) || []).length;
+      if (digits >= 3 && letters >= 3) return true;
+    }
+
+    const tokens = withoutUrls.match(/[A-Za-z0-9+/=_#*:.%$!&?()@^~-]{20,}/g) || [];
+    for (const token of tokens) {
+      const digits = (token.match(/\d/g) || []).length;
+      const upper = (token.match(/[A-Z]/g) || []).length;
+      const lower = (token.match(/[a-z]/g) || []).length;
+      const letters = upper + lower;
+      const encodedSymbols = (token.match(/[+/=#*_%$!&?().]/g) || []).length;
+      if (digits >= 4 && letters >= 4) {
+        if (encodedSymbols >= 1) return true;
+        if (upper >= 3 && lower >= 3 && token.length >= 20) return true;
+        if (token.length >= 24 && digits >= 6 && letters >= 6) return true;
+      }
+    }
+    return false;
+  }
+
   public classify(input: MlFeatureInput): MlPrediction {
     if (input.interaction?.blocked) {
       return {
@@ -227,9 +288,30 @@ class WebSmsMlClassifier {
         scores: { personal: 0, transactions: 0, promotions: 0.01, spam: 0.99 },
       };
     }
+    const explicitSpamTag =
+      /(?:^|\s|\[|\()(?:suspected\s+spam|potential\s+spam|likely\s+spam|spam\s+alert|spam\b|\[spam\]|spam:)/i.test(
+        input.body
+      ) || /\b(spam|scam|fraud|loanbot|betting|rummy|casino)\b/i.test(input.address);
+    if (!input.isOutgoing && !input.isSavedContact && !input.interaction?.userCategoryOverride && explicitSpamTag) {
+      return {
+        category: 'spam',
+        confidence: 0.99,
+        scores: { personal: 0, transactions: 0, promotions: 0.01, spam: 0.99 },
+      };
+    }
+    const isAutoVerification = this.isAutomatedVerificationPayload(input.body);
+    if (isAutoVerification && input.interaction?.userCategoryOverride !== 'personal') {
+      return {
+        category: 'transactions',
+        confidence: 0.98,
+        scores: { personal: 0.006, transactions: 0.98, promotions: 0.006, spam: 0.006 },
+      };
+    }
     if (input.isOutgoing) {
       const cat: SmsCategory =
-        input.senderKind === 'personal_number' || input.isSavedContact ? 'personal' : 'transactions';
+        (input.senderKind === 'personal_number' || input.isSavedContact) && !isAutoVerification
+          ? 'personal'
+          : 'transactions';
       return {
         category: cat,
         confidence: 0.98,
@@ -309,6 +391,15 @@ class WebSmsMlClassifier {
     ) {
       logits.spam += 7.0;
     }
+    if (
+      /\b(buy\s+\d+\s+qty\b|nse\s+cash\s+above|target\s+sure\s+shot|stoploss\s+(?:rs\.?|₹)?\s*\d+|sure\s+shot\s+(?:rs\.?|₹|target|tips))\b/i.test(
+        input.body
+      )
+    ) {
+      logits.spam += 6.2;
+      logits.transactions -= 2.5;
+      logits.promotions -= 1.5;
+    }
 
     const tokens = Array.from(new Set(this.tokenize(input.body)));
     for (const tok of tokens) {
@@ -327,7 +418,20 @@ class WebSmsMlClassifier {
     if (hasUrl) {
       logits.promotions += 0.85;
       logits.personal += input.isSavedContact ? -0.1 : -1.1;
-      if (input.senderKind === 'personal_number' && !input.isSavedContact) logits.spam += 0.9;
+      if (input.senderKind === 'personal_number' && !input.isSavedContact) {
+        logits.spam += 0.9;
+        if (
+          hasCurrency &&
+          !input.hasOtp &&
+          !input.hasTransaction &&
+          !input.hasReminder &&
+          (input.interaction?.outgoingReplyCount || 0) === 0
+        ) {
+          logits.spam += 3.8;
+          logits.promotions -= 1.5;
+          logits.personal -= 2.0;
+        }
+      }
     }
     if (hasShortLink && !input.isSavedContact && !input.isKnownBank && input.senderKind !== 'trai_transactional') {
       logits.spam += 2.2;

@@ -35,7 +35,7 @@ enum class SenderKind {
 object SmsIntelligenceEngine {
 
     /** Increment whenever classification/extraction logic improves so cached Room rows auto-reparse once. */
-    const val PARSER_VERSION = 7
+    const val PARSER_VERSION = 9
 
     private val bankPatterns = listOf(
         Regex("HDFC", RegexOption.IGNORE_CASE) to "HDFC Bank",
@@ -102,6 +102,10 @@ object SmsIntelligenceEngine {
         "\\b(otp|one[\\s-]?time|verif(?:y|ication)|passcode|pin|login|sign[\\s-]?in|auth(?:enticat(?:e|ion))?|do\\s+not\\s+share|never\\s+share|valid\\s+for\\s+\\d+\\s*(?:min|sec)|expires?\\s+in\\s+\\d+)\\b",
         RegexOption.IGNORE_CASE
     )
+    private val shortDoNotShareOtpRegex = Regex(
+        "\\b(?:do\\s+not\\s+share|never\\s+share|don'?t\\s+share)\\b",
+        RegexOption.IGNORE_CASE
+    )
     // Standard WebOTP format: "@example.com #123456"
     private val webOtpLineRegex = Regex("^@[A-Za-z0-9.-]+\\s+#(\\d{4,8})\\s*$")
     // Android SMS Retriever trailing 11-char app hash (e.g. "/wAX/OsgZgE" or "FA+9qCX9VSu")
@@ -139,7 +143,7 @@ object SmsIntelligenceEngine {
         Regex("\\b(kyc\\s+(?:expired|suspended|blocked|pending|deactivated)|(?:account|sim|card|pan|aadhaar|electricity|power)\\s+(?:will\\s+be|has\\s+been)\\s+(?:blocked|suspended|disconnected|deactivated)\\s*(?:today|tonight|soon)?|update\\s+(?:your\\s+)?(?:kyc|pan)\\s+immediately)\\b", RegexOption.IGNORE_CASE),
         Regex("\\b(earn\\s+(?:₹|rs\\.?|\\$)?\\s*\\d{3,6}\\s*(?:daily|weekly|per\\s+day|from\\s+home)|part[\\s-]?time\\s+job|work\\s+from\\s+home\\s+(?:job|earn)|whatsapp\\s+(?:us|me|now)\\s+(?:to\\s+earn|for\\s+job))\\b", RegexOption.IGNORE_CASE),
         Regex("\\b(rummy|teen\\s*patti|junglee|poker|casino|betting|free\\s+spins|win\\s+real\\s+cash|play\\s+(?:&|and)\\s+win|deposit\\s+.*bonus|fantasy\\s+cash)\\b", RegexOption.IGNORE_CASE),
-        Regex("\\b(instant\\s+loan\\s+without\\s+cibil|low\\s+cibil\\s+loan|guaranteed\\s+(?:stock|intraday|nifty|banknifty)\\s+tips|sure\\s+shot\\s+tips|100%\\s+(?:accuracy|guaranteed\\s+return)|multibagger\\s+call)\\b", RegexOption.IGNORE_CASE),
+        Regex("\\b(instant\\s+loan\\s+without\\s+cibil|low\\s+cibil\\s+loan|guaranteed\\s+(?:stock|intraday|nifty|banknifty)\\s+tips|sure\\s+shot\\s+tips|100%\\s+(?:accuracy|guaranteed\\s+return)|multibagger\\s+call|buy\\s+\\d+\\s+qty\\b|nse\\s+cash\\s+above|target\\s+sure\\s+shot|stoploss\\s+(?:rs\\.?|₹)?\\s*\\d+)\\b", RegexOption.IGNORE_CASE),
         Regex("\\b(pre-?approved\\s+(?:personal\\s+)?loan\\s+(?:of|upto|up\\s+to)|loan\\s+approved\\s+without\\s+documents|get\\s+instant\\s+cash\\s+loan)\\b", RegexOption.IGNORE_CASE)
     )
 
@@ -153,13 +157,13 @@ object SmsIntelligenceEngine {
 
     // Broader transactional/account/service notices (category = TRANSACTIONS even without extracted amount)
     private val transactionalNoticeRegex = Regex(
-        "\\b(debited|credited|withdrawn|deducted|a/c|acct|account\\s+no|upi|vpa|neft|imps|rtgs|utr|avl\\.?\\s*bal|available\\s+bal|wallet\\s+balance|closing\\s+balance|statement|invoice|receipt|payment\\s+(?:of|received|successful|failed|due)|recharge\\s+(?:of|successful|done)|plan\\s+activated|broking\\s+debit|demat|cdsl|nsdl|nse|bse|mutual\\s+fund|folio|sip|emi|policy\\s+no|premium\\s+due|income\\s+tax|pucc|challan|fastag|order\\s+(?:confirmed|placed|shipped|dispatched|delivered|cancelled)|shipment|out\\s+for\\s+delivery|parcel|tracking|pnr|ticket\\s+booked|flight|train|appointment|password\\s+(?:changed|reset)|logged\\s+in|kyc\\s+verified)\\b",
+        "\\b(debited|credited|withdrawn|deducted|a/c|acct|account\\s+no|upi|vpa|neft|imps|rtgs|utr|avl\\.?\\s*bal|available\\s+bal|wallet\\s+balance|closing\\s+balance|statement|invoice|receipt|payment\\s+(?:of|received|successful|failed|due)|recharge\\s+(?:of|successful|done)|plan\\s+activated|broking\\s+debit|demat|cdsl|nsdl|nse|bse|traded\\s+value|cibil\\s+score|mutual\\s+fund|folio|sip|emi|policy\\s+no|premium\\s+due|income\\s+tax|pucc|challan|fastag|order\\s+(?:confirmed|placed|shipped|dispatched|delivered|cancelled)|prescription|pickup\\s+reminder|return\\s+pick\\s*up|account\\s+confirmation|reviewing\\s+your\\s+account|shipment|out\\s+for\\s+delivery|parcel|tracking|pnr|ticket\\s+booked|flight|train|appointment|password\\s+(?:changed|reset)|logged\\s+in|kyc\\s+verified)\\b",
         RegexOption.IGNORE_CASE
     )
 
     // Marketing / promotional signals
     private val promoKeywordRegex = Regex(
-        "\\b(flat\\s+(?:₹|rs\\.?|\\$)?\\s*\\d+%?\\s*off|up\\s+to\\s+\\d+%?\\s*off|\\d+%\\s+(?:off|discount|cashback)|cashback\\s+(?:offer|up\\s+to)|use\\s+(?:code|coupon)|promo\\s+code|coupon\\s+code|voucher|mega\\s+sale|flash\\s+sale|festive\\s+sale|clearance\\s+sale|big\\s+sale|weekend\\s+sale|shop\\s+now|order\\s+now|buy\\s+now|book\\s+now|avail\\s+(?:now|offer)|grab\\s+(?:now|yours)|hurry!?|limited\\s+(?:time|period)|exclusive\\s+offer|special\\s+offer|best\\s+deals?|unsubscribe|reply\\s+stop|opt[\\s-]?out|t&c\\s+apply|zero\\s+down\\s+payment|emi\\s+starts|apply\\s+now|upgrade\\s+now|refer\\s+(?:&|and)\\s+earn|new\\s+launch|pre-?book\\s+now|book\\s+a\\s+test\\s+drive|free\\s+delivery\\s+on)\\b",
+        "\\b(flat\\s+(?:₹|rs\\.?|\\$)?\\s*\\d+%?\\s*off|up\\s+to\\s+\\d+%?\\s*off|\\d+%\\s+(?:off|discount|cashback)|cashback\\s+(?:offer|up\\s+to|to\\s+spend)|on\\s+your\\s+next\\s+purchase|bonus\\s+points|trial\\s+points?|black\\s+friday|limited\\s+drop|book\\s+packages|irctctourism|use\\s+(?:code|coupon)|promo\\s+code|coupon\\s+code|voucher|mega\\s+sale|flash\\s+sale|festive\\s+sale|clearance\\s+sale|big\\s+sale|weekend\\s+sale|shop\\s+now|order\\s+now|buy\\s+now|book\\s+now|try\\s+now|avail\\s+(?:now|offer)|grab\\s+(?:now|yours)|hurry!?|limited\\s+(?:time|period)|exclusive\\s+offer|special\\s+offer|best\\s+deals?|unsubscribe|reply\\s+stop|opt[\\s-]?out|t&c\\s+apply|zero\\s+down\\s+payment|emi\\s+starts|apply\\s+now|upgrade\\s+now|refer\\s+(?:&|and)\\s+earn|new\\s+launch|pre-?book\\s+now|book\\s+a\\s+test\\s+drive|free\\s+delivery\\s+on)\\b",
         RegexOption.IGNORE_CASE
     )
 
@@ -189,11 +193,11 @@ object SmsIntelligenceEngine {
     private val spamLureKeywordRegex = Regex("\\b(click|claim|win|loan|kyc|bonus|free|urgent|blocked|verify|cash|earn)\\b", RegexOption.IGNORE_CASE)
 
     private val purePromoOfferRegex = Regex(
-        "\\b(get\\s+up\\s+to|cashback\\s+offer|pre-?approved|apply\\s+now|use\\s+code|flat\\s+\\d+%?\\s+off|win\\s+up\\s+to)\\b",
+        "\\b(get\\s+up\\s+to|cashback\\s+(?:offer|to\\s+spend)|on\\s+your\\s+next\\s+purchase|bonus\\s+points|trial\\s+points?|before\\s+it\\s+expires|pre-?approved|apply\\s+now|use\\s+code|flat\\s+\\d+%?\\s+off|win\\s+up\\s+to)\\b",
         RegexOption.IGNORE_CASE
     )
     private val debitKeywordRegex = Regex(
-        "\\b(debited|spent|paid|deducted|withdrawn|charged|purchase|dr\\.|transferred|sent\\s+(?:₹|rs\\.?|inr|\\$)|txn\\s+of|autopay)\\b",
+        "\\b(debited|spent|paid|deducted|withdrawn|charged|(?<!next\\s)purchase|dr\\.|transferred|sent\\s+(?:₹|rs\\.?|inr|\\$)|txn\\s+of|autopay)\\b",
         RegexOption.IGNORE_CASE
     )
     private val creditKeywordRegex = Regex(
@@ -213,12 +217,13 @@ object SmsIntelligenceEngine {
     // Pre-compiled Reminder Regexes
     private val flightTriggerRegex = Regex("\\b(flight|boarding|indigo|vistara|air\\s?india|delta|united)\\b", RegexOption.IGNORE_CASE)
     private val flightContextRegex = Regex("\\b(pnr|flight|boarding)\\b", RegexOption.IGNORE_CASE)
+    private val travelAdExcludeRegex = Regex("\\b(book\\s+packages|unable\\s+to\\s+get|irctctourism|tour\\s+package|reasonable\\s+rates|insurance\\s+certificate|pa\\s+insurance|update\\s+nominee)\\b", RegexOption.IGNORE_CASE)
     private val flightRouteRegex = Regex("\\b([A-Z]{3})\\s*(?:to|->|-)\\s*([A-Z]{3})\\b")
     private val flightPnrRegex = Regex("\\bPNR[:\\s#-]*([A-Z0-9]{5,10})\\b", RegexOption.IGNORE_CASE)
     private val flightDateRegex = Regex("(\\d{1,2}\\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec))", RegexOption.IGNORE_CASE)
 
     private val trainTriggerRegex = Regex("\\b(train|irctc|coach|berth)\\b", RegexOption.IGNORE_CASE)
-    private val trainContextRegex = Regex("\\b(pnr|confirmed|coach)\\b", RegexOption.IGNORE_CASE)
+    private val trainContextRegex = Regex("\\b(pnr|confirmed|coach|trn:)\\b", RegexOption.IGNORE_CASE)
     private val trainPnrRegex = Regex("\\bPNR[:\\s#-]*(\\d{8,12}|[A-Z0-9]{6,10})\\b", RegexOption.IGNORE_CASE)
     private val trainDateRegex = Regex("(\\d{1,2}[-\\s](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec))", RegexOption.IGNORE_CASE)
 
@@ -226,13 +231,13 @@ object SmsIntelligenceEngine {
     private val billDueContextRegex = Regex("\\b(due|pay\\s+by|last\\s+date|due\\s+date|clear\\s+your\\s+outstanding)\\b", RegexOption.IGNORE_CASE)
     private val billDueDateRegex = Regex("(?:due(?:\\s+date|\\s+by)?|pay\\s+by)[:\\s]*(\\d{1,2}[-\\s](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:[-\\s]\\d{2,4})?)", RegexOption.IGNORE_CASE)
 
-    private val deliveryTriggerRegex = Regex("\\b(out\\s+for\\s+delivery|arriving\\s+today|dispatched|shipped|shipment\\s+containing|parcel\\s+confirmation)\\b", RegexOption.IGNORE_CASE)
+    private val deliveryTriggerRegex = Regex("\\b(out\\s+for\\s+delivery|arriving\\s+today|dispatched|shipped|shipment\\s+containing|parcel\\s+confirmation|pickup\\s+reminder|return\\s+pick\\s*up)\\b", RegexOption.IGNORE_CASE)
     private val deliveryRefRegex = Regex("(?:Order|AWB|Tracking)[:\\s#-]*([A-Z0-9-]{5,18})", RegexOption.IGNORE_CASE)
 
     // Pre-compiled Offer Regexes
     private val offerCodeRegex = Regex("(?:use\\s+code|code|coupon|promo)[:\\s-]*([A-Z0-9]{4,14})\\b", RegexOption.IGNORE_CASE)
-    private val offerDiscountRegex = Regex("(flat\\s+(?:₹|Rs\\.?|\\$)?\\s?\\d+(?:%|\\s*off)?|up\\s+to\\s+\\d+%\\s+off|\\d+%\\s+(?:off|cashback|discount))", RegexOption.IGNORE_CASE)
-    private val offerExpiresRegex = Regex("(?:valid\\s+(?:till|until)|before|ends?)[:\\s]*(\\d{1,2}\\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)|today|tonight)", RegexOption.IGNORE_CASE)
+    private val offerDiscountRegex = Regex("(flat\\s+(?:₹|Rs\\.?|\\$)?\\s?\\d+(?:%|\\s*off)?|up\\s+to\\s+\\d+%\\s+off|\\d+%\\s+(?:off|cashback|discount)|(?:₹|Rs\\.?|\\$)\\s?\\d+(?:\\.\\d{1,2})?\\s+(?:off|cashback)|\\d+\\s+(?:bonus|trial|reward)\\s+points?)", RegexOption.IGNORE_CASE)
+    private val offerExpiresRegex = Regex("(?:valid\\s+(?:till|until)|till|before|ends?)[:\\s]*(\\d{1,2}\\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)|today|tonight)", RegexOption.IGNORE_CASE)
 
     // Pre-compiled Currency & Expense Category Regexes
     private val inrCurrencyRegex = Regex("₹|\\bRs\\.?|\\bINR\\b", RegexOption.IGNORE_CASE)
@@ -246,6 +251,81 @@ object SmsIntelligenceEngine {
     private val catBillsRegex = Regex("airtel|jio|electricity|broadband|fiber|bill|postpaid|utility")
     private val catSubRegex = Regex("netflix|spotify|youtube|prime|hotstar|subscription")
     private val catUpiRegex = Regex("upi|vpa|neft|imps|transfer")
+
+    // Automated Bank / UPI SIM-binding & device-verification payload detectors (e.g. HDFCUPI, KMBSIMBINDC, CDSLMBPROD, MYCRD, JANPROD, CREDUPI, YESPRODUPI, GODIGITAL, JP7)
+    private val simBindingKeywordRegex = Regex(
+        "\\b(simbind\\w*|hdfcupi|hdfcwc[a-z0-9]{8,}|hdfcmbc\\w*|cdslmb\\w*|janprod|mycrd|credupi|yesprodupi|godigital|mbactivate|upireg|mbprod|mobverify|simverify|devverify|iciciupi|axisupi|sbiupi|kotakupi|bhimupi|paytmupi|phonepeupi|gpay\\s+verif)\\b",
+        RegexOption.IGNORE_CASE
+    )
+    private val simBindingInstructionRegex = Regex(
+        "(?:do\\s+not\\s+(?:edit|modify|alter|delete|change|copy|forward|share)(?:\\s+(?:or\\s+)?(?:edit|modify|alter|delete|change|copy|forward|share)){0,3}\\s+(?:this\\s+)?(?:sms|message)|(?:device|sim|mobile\\s+number)\\s+(?:binding|verification)\\s+(?:sms|code|token|message|request))",
+        RegexOption.IGNORE_CASE
+    )
+    private val stripUrlRegex = Regex("https?://\\S+|www\\.\\S+", RegexOption.IGNORE_CASE)
+    private val whitespaceSplitRegex = Regex("\\s+")
+    private val upperCodePrefixWithPayloadRegex = Regex(
+        "^\\s*[A-Z][A-Z0-9_-]{2,16}(?:\\s+|\\r?\\n)[A-Za-z0-9+/=_#*:.%$!&?()@^~-]{14,}"
+    )
+    private val machineTokenRegex = Regex("[A-Za-z0-9+/=_#*:.%$!&?()@^~-]{20,}")
+
+    /**
+     * Detects automated machine-generated SIM-binding, UPI, and banking device-verification SMS
+     * (commonly sent to 10-digit virtual mobile numbers, e.g. HDFCUPI, KMBSIMBINDC, CDSLMBPROD, MYCRD, JANPROD, CREDUPI, YESPRODUPI, GODIGITAL, JP7)
+     * so they are classified under TRANSACTIONS instead of PERSONAL.
+     */
+    fun isAutomatedVerificationPayload(body: String): Boolean {
+        val trimmed = body.trim()
+        if (trimmed.isEmpty()) return false
+
+        if (simBindingKeywordRegex.containsMatchIn(trimmed)) return true
+        if (simBindingInstructionRegex.containsMatchIn(trimmed)) return true
+
+        val withoutUrls = stripUrlRegex.replace(trimmed, " ")
+
+        // Pattern 1: ALL-CAPS app/bank prefix followed by an encoded/hash token (e.g. "MYCRD\nKz4i+L9hd3...", "JP7 **%G%...")
+        if (upperCodePrefixWithPayloadRegex.containsMatchIn(withoutUrls)) {
+            val secondToken = withoutUrls.trim().split(whitespaceSplitRegex).getOrNull(1).orEmpty()
+            var digits = 0
+            var letters = 0
+            for (ch in secondToken) {
+                if (ch.isDigit()) digits++
+                else if (ch.isLetter()) letters++
+            }
+            if (digits >= 3 && letters >= 3) return true
+        }
+
+        // Pattern 2: Standalone high-entropy machine token (Base64 / Hex / symbol-encoded hash >= 20 chars)
+        for (match in machineTokenRegex.findAll(withoutUrls)) {
+            val token = match.value
+            var digits = 0
+            var letters = 0
+            var upper = 0
+            var lower = 0
+            var encodedSymbols = 0
+            for (ch in token) {
+                when {
+                    ch.isDigit() -> digits++
+                    ch.isUpperCase() -> {
+                        letters++
+                        upper++
+                    }
+                    ch.isLowerCase() -> {
+                        letters++
+                        lower++
+                    }
+                    ch == '+' || ch == '/' || ch == '=' || ch == '#' || ch == '*' || ch == '_' ||
+                        ch == '%' || ch == '$' || ch == '!' || ch == '&' || ch == '?' || ch == '(' || ch == ')' || ch == '.' -> encodedSymbols++
+                }
+            }
+            if (digits >= 4 && letters >= 4) {
+                if (encodedSymbols >= 1) return true
+                if (upper >= 3 && lower >= 3 && token.length >= 20) return true
+                if (token.length >= 24 && digits >= 6 && letters >= 6) return true
+            }
+        }
+
+        return false
+    }
 
     /**
      * Classifies the originating SMS address strictly so special/shortcode/telemarketer numbers
@@ -335,8 +415,12 @@ object SmsIntelligenceEngine {
         val hasPrimaryKeyword = otpKeywordRegex.containsMatchIn(body)
         val isMultiLine = body.contains('\n') || body.contains('\r')
         val hasSoftMultiLineContext = isMultiLine && softAuthContextRegex.containsMatchIn(body)
+        val hasShortDoNotShareContext = body.length <= 80 &&
+            shortDoNotShareOtpRegex.containsMatchIn(body) &&
+            !stripUrlRegex.containsMatchIn(body) &&
+            !currencyPrecededRegex.containsMatchIn(body)
 
-        if (!hasPrimaryKeyword && !hasSoftMultiLineContext) return null
+        if (!hasPrimaryKeyword && !hasSoftMultiLineContext && !hasShortDoNotShareContext) return null
 
         // Primary Engine: High-precision inline context matches
         if (hasPrimaryKeyword) {
@@ -358,8 +442,8 @@ object SmsIntelligenceEngine {
             extractMultilineTrailingOtp(body)?.let { return it }
         }
 
-        // Final Inline Fallback (only when strong primary OTP keywords are present)
-        if (hasPrimaryKeyword) {
+        // Final Inline Fallback (when strong primary OTP keywords or short "Do Not Share" context are present)
+        if (hasPrimaryKeyword || hasShortDoNotShareContext) {
             for (match in standaloneCodeRegex.findAll(body)) {
                 val candidate = match.groupValues[1]
                 if (isExcludedNumberContext(body, match.range.first, candidate)) continue
@@ -586,15 +670,16 @@ object SmsIntelligenceEngine {
         var remRef: String? = null
 
         if (!isOutgoing) {
+            val isTravelAdOrInsurance = travelAdExcludeRegex.containsMatchIn(body)
             when {
-                flightTriggerRegex.containsMatchIn(body) && flightContextRegex.containsMatchIn(body) -> {
+                !isTravelAdOrInsurance && flightTriggerRegex.containsMatchIn(body) && flightContextRegex.containsMatchIn(body) -> {
                     remType = ReminderType.FLIGHT
                     val route = flightRouteRegex.find(body)
                     remTitle = if (route != null) "Flight ${route.groupValues[1]} → ${route.groupValues[2]}" else "$displayName Flight"
                     remRef = flightPnrRegex.find(body)?.groupValues?.get(1)?.let { "PNR $it" }
                     remDueDate = flightDateRegex.find(body)?.groupValues?.get(1) ?: "Upcoming"
                 }
-                trainTriggerRegex.containsMatchIn(body) && trainContextRegex.containsMatchIn(body) -> {
+                !isTravelAdOrInsurance && trainTriggerRegex.containsMatchIn(body) && trainContextRegex.containsMatchIn(body) -> {
                     remType = ReminderType.TRAIN
                     remTitle = "$displayName Train Journey"
                     remRef = trainPnrRegex.find(body)?.groupValues?.get(1)?.let { "PNR $it" }
@@ -608,9 +693,17 @@ object SmsIntelligenceEngine {
                 }
                 deliveryTriggerRegex.containsMatchIn(body) -> {
                     remType = ReminderType.DELIVERY
-                    remTitle = "$displayName Delivery"
+                    remTitle = if (body.contains("pickup", true) || body.contains("pick up", true)) {
+                        "$displayName Return Pickup"
+                    } else {
+                        "$displayName Delivery"
+                    }
                     remRef = deliveryRefRegex.find(body)?.groupValues?.get(1)?.let { "#$it" }
-                    remDueDate = if (body.contains("today", true)) "Today" else "In transit"
+                    remDueDate = when {
+                        body.contains("today", true) -> "Today"
+                        body.contains("tomorrow", true) -> "Tomorrow"
+                        else -> "In transit"
+                    }
                 }
             }
         }

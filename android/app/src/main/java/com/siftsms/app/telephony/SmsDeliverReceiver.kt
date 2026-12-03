@@ -92,7 +92,9 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                             displayName = parsed.senderName,
                             body = fullBody,
                             category = effectiveCategory,
-                            otpCode = parsed.otp?.code
+                            otpCode = parsed.otp?.code,
+                            meta = parsed.metaEntity,
+                            subscriptionId = subId
                         )
                     }
                 }

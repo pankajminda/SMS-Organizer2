@@ -224,14 +224,21 @@ function extractMultilineTrailingOtp(body: string): string | undefined {
   return undefined;
 }
 
+const SHORT_DO_NOT_SHARE_OTP_REGEX = /\b(?:do\s+not\s+share|never\s+share|don'?t\s+share)\b/i;
+
 export function extractOtp(body: string, senderName: string, timestamp: number): ParsedOtp | undefined {
   const otpKeywordRegex =
     /(<#>|\b(?:otp|one[\s-]?time[\s-]?(?:password|pin|code)|verification\s+code|confirmation\s+(?:pin|code)|security\s+code|passcode|login\s+code|auth(?:entication)?\s+code|delivery\s+(?:otp|pin|code)|code\s+is)\b)/i;
   const hasPrimaryKeyword = otpKeywordRegex.test(body);
   const isMultiLine = /\r?\n/.test(body);
   const hasSoftMultiLineContext = isMultiLine && SOFT_AUTH_CONTEXT_REGEX.test(body);
+  const hasShortDoNotShareContext =
+    body.length <= 80 &&
+    SHORT_DO_NOT_SHARE_OTP_REGEX.test(body) &&
+    !/https?:\/\/|www\./i.test(body) &&
+    !OTP_CURRENCY_PREFIX_REGEX.test(body);
 
-  if (!hasPrimaryKeyword && !hasSoftMultiLineContext) return undefined;
+  if (!hasPrimaryKeyword && !hasSoftMultiLineContext && !hasShortDoNotShareContext) return undefined;
 
   let code: string | undefined;
 
@@ -259,7 +266,7 @@ export function extractOtp(body: string, senderName: string, timestamp: number):
   }
 
   // Final Inline Fallback (with non-OTP prefix filtering)
-  if (!code && hasPrimaryKeyword) {
+  if (!code && (hasPrimaryKeyword || hasShortDoNotShareContext)) {
     const inlineRegex = /\b(\d{4,8})\b(?!\s*(?:\.\d|am\b|pm\b|hrs?\b|mins?\b|days?\b|gb\b|mb\b|rs\b|inr\b|usd\b))/gi;
     let m: RegExpExecArray | null;
     while ((m = inlineRegex.exec(body)) !== null) {
@@ -289,11 +296,12 @@ export function extractTransaction(
   senderId: string,
   senderName: string
 ): ParsedTransaction | undefined {
-  // Don't treat pure promo / loan offers / bill-due reminders (without debit/credit) as completed transactions
-  const isPromoOffer = /\b(get\s+up\s+to|cashback\s+offer|pre-approved|apply\s+now|use\s+code|flat\s+\d+%?\s+off|win\s+up\s+to)\b/i.test(body);
+  // Don't treat pure promo / loan offers / loyalty cashback / bill-due reminders (without hard bank anchor) as completed transactions
+  const hasHardAnchor = /\b(debited|credited|withdrawn|deducted|a\/c|acct|upi\s+ref|utr|avl\.?\s*bal|card\s+ending|mandate|autopay|neft|imps|rtgs)\b/i.test(body);
+  const isPromoOffer = !hasHardAnchor && /\b(get\s+up\s+to|cashback\s+(?:offer|to\s+spend)|on\s+your\s+next\s+purchase|bonus\s+points|trial\s+points?|before\s+it\s+expires|pre-?approved|apply\s+now|use\s+code|flat\s+\d+%?\s+off|win\s+up\s+to)\b/i.test(body);
   if (isPromoOffer) return undefined;
 
-  const isDebit = /\b(debited|spent|paid|deducted|withdrawn|charged|purchase|sent\s+(?:rs|inr|₹|\$)|txn\s+of)\b/i.test(body);
+  const isDebit = /\b(debited|spent|paid|deducted|withdrawn|charged|(?<!next\s)purchase|sent\s+(?:rs|inr|₹|\$)|txn\s+of)\b/i.test(body);
   const isCredit = /\b(credited|received|deposited|refund(?:ed)?|salary\s+credited|cashback\s+credited)\b/i.test(body);
   if (!isDebit && !isCredit) return undefined;
 
@@ -358,8 +366,10 @@ export function extractReminder(
 ): ParsedReminder | undefined {
   const currency = detectCurrency(body);
 
+  const isTravelAdOrInsurance = /\b(book\s+packages|unable\s+to\s+get|irctctourism|tour\s+package|reasonable\s+rates|insurance\s+certificate|pa\s+insurance|update\s+nominee)\b/i.test(body);
+
   // 1. Flight reminder
-  if (/\b(flight|boarding|indigo|air\s?india|vistara|delta|united|pnr)\b/i.test(body) && /\b(pnr|flight|boarding|dep|departure)\b/i.test(body)) {
+  if (!isTravelAdOrInsurance && /\b(flight|boarding|indigo|air\s?india|vistara|delta|united)\b/i.test(body) && /\b(pnr|flight|boarding|dep|departure)\b/i.test(body)) {
     const pnrMatch = body.match(/\bPNR[:\s#-]*([A-Z0-9]{5,10})\b/i);
     const flightMatch = body.match(/\b([A-Z0-9]{2}\s?-?\d{2,4})\b/);
     const routeMatch = body.match(/\b([A-Z]{3})\s*(?:to|->|-|–)\s*([A-Z]{3})\b/);
@@ -380,7 +390,7 @@ export function extractReminder(
   }
 
   // 2. Train reminder (IRCTC / Amtrak / Eurostar)
-  if (/\b(train|irctc|coach|berth|amtrak)\b/i.test(body) && /\b(pnr|confirmed|coach|dep)\b/i.test(body)) {
+  if (!isTravelAdOrInsurance && /\b(train|irctc|coach|berth|amtrak)\b/i.test(body) && /\b(pnr|confirmed|coach|dep|trn:)\b/i.test(body)) {
     const pnrMatch = body.match(/\bPNR[:\s#-]*(\d{8,12}|[A-Z0-9]{6,10})\b/i);
     const trainMatch = body.match(/\bTrain(?:\s+No\.?)?[:\s#-]*(\d{4,6})\b/i);
     const coachMatch = body.match(/\b([A-Z]\d+\s*\/\s*\d+|Coach\s*[A-Z0-9]+)\b/i);
@@ -422,21 +432,26 @@ export function extractReminder(
     };
   }
 
-  // 4. Package Delivery reminder
-  if (/\b(out\s+for\s+delivery|arriving\s+today|shipped|dispatched|courier|package)\b/i.test(body)) {
+  // 4. Package Delivery & Return Pickup reminder
+  if (/\b(out\s+for\s+delivery|arriving\s+today|shipped|dispatched|courier|package|pickup\s+reminder|return\s+pick\s*up)\b/i.test(body)) {
     const trackMatch = body.match(/(?:AWB|Order|Tracking|ID)[:\s#-]*([A-Z0-9-]{5,18})/i);
     const deliveryOtp = body.match(/(?:delivery\s+otp|share\s+otp|pin)[:\s]*(\d{4,6})/i);
+    const isPickup = /\b(pickup\s+reminder|return\s+pick\s*up)\b/i.test(body);
 
     return {
       id: `rem-${messageId}`,
       messageId,
       type: 'delivery',
-      title: /\bout\s+for\s+delivery\b/i.test(body) ? `${senderName} arriving today` : `${senderName} shipment`,
-      subtitle: deliveryOtp ? `Delivery PIN: ${deliveryOtp[1]}` : 'Package tracking',
-      dueDate: /\btoday\b/i.test(body) ? 'Today' : 'In transit',
+      title: isPickup
+        ? `${senderName} return pickup`
+        : /\bout\s+for\s+delivery\b/i.test(body)
+        ? `${senderName} arriving today`
+        : `${senderName} shipment`,
+      subtitle: deliveryOtp ? `Delivery PIN: ${deliveryOtp[1]}` : isPickup ? 'Return pickup' : 'Package tracking',
+      dueDate: /\btoday\b/i.test(body) ? 'Today' : /\btomorrow\b/i.test(body) ? 'Tomorrow' : 'In transit',
       dueTimestamp: timestamp + 8 * 60 * 60 * 1000,
       referenceCode: trackMatch ? `#${trackMatch[1]}` : undefined,
-      metaLine: /\bout\s+for\s+delivery\b/i.test(body) ? 'Out for delivery' : 'Shipped',
+      metaLine: isPickup ? 'Scheduled pickup' : /\bout\s+for\s+delivery\b/i.test(body) ? 'Out for delivery' : 'Shipped',
       completed: false,
     };
   }
@@ -450,7 +465,7 @@ export function extractOffer(
   senderName: string,
   timestamp: number
 ): ParsedOffer | undefined {
-  const offerSignal = /\b(flat\s+\d+%?|up\s+to\s+\d+%?\s+off|cashback|use\s+code|coupon|voucher|promo\s+code|discount|sale|off\s+on)\b/i;
+  const offerSignal = /\b(flat\s+\d+%?|up\s+to\s+\d+%?\s+off|cashback|bonus\s+points|trial\s+points?|black\s+friday|on\s+your\s+next\s+purchase|use\s+code|coupon|voucher|promo\s+code|discount|sale|off\s+on)\b/i;
   if (!offerSignal.test(body)) return undefined;
 
   // Exclude obvious phishing spam
@@ -459,8 +474,8 @@ export function extractOffer(
   }
 
   const codeMatch = body.match(/(?:use\s+code|code|coupon|promo)[:\s-]*([A-Z0-9]{4,14})\b/i);
-  const discountMatch = body.match(/(flat\s+(?:₹|Rs\.?|\$)?\s?\d+(?:%|\s*off)?|up\s+to\s+\d+%\s+off|\d+%\s+(?:off|cashback|discount)|(?:₹|Rs\.?|\$)\s?\d+\s+(?:off|cashback))/i);
-  const validMatch = body.match(/(?:valid\s+(?:till|until)|expires?\s+(?:on)?|ends?)[:\s]*(\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)|today|tonight|this\s+weekend)/i);
+  const discountMatch = body.match(/(flat\s+(?:₹|Rs\.?|\$)?\s?\d+(?:%|\s*off)?|up\s+to\s+\d+%\s+off|\d+%\s+(?:off|cashback|discount)|(?:₹|Rs\.?|\$)\s?\d+(?:\.\d{1,2})?\s+(?:off|cashback)|\d+\s+(?:bonus|trial|reward)\s+points?)/i);
+  const validMatch = body.match(/(?:valid\s+(?:till|until)|till|expires?\s+(?:on)?|ends?)[:\s]*(\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)|today|tonight|this\s+weekend)/i);
 
   const firstSentence = body.split(/[.!]\s+/)[0].slice(0, 88);
 

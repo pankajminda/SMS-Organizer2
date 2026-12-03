@@ -537,6 +537,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repo.deleteRule(id) }
     }
 
+    fun updateAutoBackupFrequency(frequency: String) {
+        viewModelScope.launch {
+            prefs.updateAutoBackupFrequency(frequency)
+            Toast.makeText(app, "Auto backup set to $frequency", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     fun prepareDriveBackup(onReady: (Uri) -> Unit) {
         viewModelScope.launch {
             val current = _messages.value
@@ -547,6 +554,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             runCatching {
                 SmsBackupManager.createDriveBackupUri(app, current)
             }.onSuccess { (uri, count) ->
+                val sizeKb = estimateUriSizeKb(uri, current)
+                prefs.recordBackupMetadata(System.currentTimeMillis(), sizeKb, count)
                 Toast.makeText(app, "Prepared $count messages for Google Drive", Toast.LENGTH_SHORT).show()
                 onReady(uri)
             }.onFailure { err ->
@@ -557,14 +566,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun exportBackupXml(uri: Uri) {
         viewModelScope.launch {
+            val current = _messages.value
             runCatching {
-                SmsBackupManager.exportToXml(app, uri, _messages.value)
+                SmsBackupManager.exportToXml(app, uri, current)
             }.onSuccess { count ->
+                val sizeKb = estimateUriSizeKb(uri, current)
+                prefs.recordBackupMetadata(System.currentTimeMillis(), sizeKb, count)
                 Toast.makeText(app, "Exported $count messages to XML", Toast.LENGTH_SHORT).show()
             }.onFailure { err ->
                 Toast.makeText(app, "Export failed: ${err.message}", Toast.LENGTH_LONG).show()
             }
         }
+    }
+
+    private fun estimateUriSizeKb(uri: Uri, messages: List<SmsRecord>): Long {
+        val exactBytes = runCatching {
+            app.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+        }.getOrNull() ?: -1L
+        if (exactBytes > 0L) return (exactBytes / 1024L).coerceAtLeast(1L)
+        val estimatedBytes = messages.sumOf { (it.body.length + 140).toLong() }
+        return (estimatedBytes / 1024L).coerceAtLeast(1L)
     }
 
     fun importBackupXml(uri: Uri) {

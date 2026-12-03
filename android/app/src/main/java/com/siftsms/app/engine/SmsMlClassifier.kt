@@ -129,12 +129,39 @@ class SmsMlClassifier(private val context: Context? = null) {
                 )
             )
         }
+        // Hard carrier spam guardrail (e.g. "Airtel Warning: SPAM | ...", "Suspected Spam : ...")
+        // Prevents scam bodies containing fake "credited Rs..." text from escaping into Transactions.
+        if (!input.isOutgoing && !input.isSavedContact &&
+            input.interaction?.userCategoryOverride == null &&
+            (EXPLICIT_SPAM_TAG_REGEX.containsMatchIn(input.body) || SPAM_SENDER_REGEX.containsMatchIn(input.address))
+        ) {
+            return MlPrediction(
+                category = SmsCategory.SPAM,
+                confidence = 0.99,
+                scores = mapOf(
+                    SmsCategory.PERSONAL to 0.0,
+                    SmsCategory.TRANSACTIONS to 0.0,
+                    SmsCategory.PROMOTIONS to 0.01,
+                    SmsCategory.SPAM to 0.99
+                )
+            )
+        }
+        val isAutoVerification = SmsIntelligenceEngine.isAutomatedVerificationPayload(input.body)
+        if (isAutoVerification && input.interaction?.userCategoryOverride != SmsCategory.PERSONAL) {
+            return MlPrediction(
+                category = SmsCategory.TRANSACTIONS,
+                confidence = 0.98,
+                scores = SmsCategory.entries.associateWith {
+                    if (it == SmsCategory.TRANSACTIONS) 0.98 else 0.006
+                }
+            )
+        }
         if (input.isOutgoing) {
             val digitsOnly = input.address.filter { it.isDigit() }
             val isHumanTarget = input.senderKind == SenderKind.PERSONAL_NUMBER ||
                 (input.isSavedContact && digitsOnly.length >= 10 && !input.address.any { it.isLetter() } &&
                     !digitsOnly.endsWith("140") && !digitsOnly.startsWith("1800") && !digitsOnly.startsWith("1860"))
-            val cat = if (isHumanTarget) {
+            val cat = if (isHumanTarget && !isAutoVerification) {
                 SmsCategory.PERSONAL
             } else {
                 SmsCategory.TRANSACTIONS
@@ -322,9 +349,14 @@ class SmsMlClassifier(private val context: Context? = null) {
             add(logits, SmsCategory.PROMOTIONS, -1.2)
         }
 
-        // Explicit carrier/header spam markers (e.g. "[SPAM]", "Suspected Spam")
+        // Explicit carrier/header spam markers or stock-tip pump-and-dump scams
         if (EXPLICIT_SPAM_TAG_REGEX.containsMatchIn(body)) {
             add(logits, SmsCategory.SPAM, 7.0)
+        }
+        if (STOCK_TIP_SPAM_REGEX.containsMatchIn(body)) {
+            add(logits, SmsCategory.SPAM, 6.2)
+            add(logits, SmsCategory.TRANSACTIONS, -2.5)
+            add(logits, SmsCategory.PROMOTIONS, -1.5)
         }
 
         // Weighted unigram & bigram log-odds scoring (already deduplicated to prevent single-word flooding)
@@ -358,6 +390,14 @@ class SmsMlClassifier(private val context: Context? = null) {
             add(logits, SmsCategory.PERSONAL, if (input.isSavedContact) -0.1 else -1.1)
             if (input.senderKind == SenderKind.PERSONAL_NUMBER && !input.isSavedContact) {
                 add(logits, SmsCategory.SPAM, 0.9)
+                // Unsolicited unknown 10-digit mobile number sending a URL + money gain claim = phishing/stock-scam spam
+                if (hasCurrency && !input.hasOtp && !input.hasTransaction && !input.hasReminder &&
+                    (input.interaction?.outgoingReplyCount ?: 0) == 0
+                ) {
+                    add(logits, SmsCategory.SPAM, 3.8)
+                    add(logits, SmsCategory.PROMOTIONS, -1.5)
+                    add(logits, SmsCategory.PERSONAL, -2.0)
+                }
             }
         }
         if (hasShortLink) {
@@ -615,6 +655,10 @@ class SmsMlClassifier(private val context: Context? = null) {
             RegexOption.IGNORE_CASE
         )
         private val SPAM_SENDER_REGEX = Regex("\\b(spam|scam|fraud|loanbot|betting|rummy|casino)\\b", RegexOption.IGNORE_CASE)
+        private val STOCK_TIP_SPAM_REGEX = Regex(
+            "\\b(buy\\s+\\d+\\s+qty\\b|nse\\s+cash\\s+above|target\\s+sure\\s+shot|stoploss\\s+(?:rs\\.?|₹)?\\s*\\d+|sure\\s+shot\\s+(?:rs\\.?|₹|target|tips))\\b",
+            RegexOption.IGNORE_CASE
+        )
 
         private val STOP_WORDS = setOf(
             "the", "and", "for", "your", "you", "with", "from", "this", "that", "have", "has",
@@ -651,7 +695,9 @@ class SmsMlClassifier(private val context: Context? = null) {
             "per_day" to mapOf(SmsCategory.SPAM to 1.8),
             "without_cibil" to mapOf(SmsCategory.SPAM to 3.5),
             "low_cibil" to mapOf(SmsCategory.SPAM to 3.2),
-            "sure_shot" to mapOf(SmsCategory.SPAM to 3.0),
+            "sure_shot" to mapOf(SmsCategory.SPAM to 3.4, SmsCategory.TRANSACTIONS to -1.5),
+            "stoploss" to mapOf(SmsCategory.SPAM to 3.4, SmsCategory.TRANSACTIONS to -1.5),
+            "nse_cash" to mapOf(SmsCategory.SPAM to 3.2, SmsCategory.TRANSACTIONS to -1.2),
             "intraday_tips" to mapOf(SmsCategory.SPAM to 3.2),
             "stock_tips" to mapOf(SmsCategory.SPAM to 3.0),
             "multibagger" to mapOf(SmsCategory.SPAM to 2.8),
@@ -675,6 +721,17 @@ class SmsMlClassifier(private val context: Context? = null) {
             "mega_sale" to mapOf(SmsCategory.PROMOTIONS to 2.9),
             "flash_sale" to mapOf(SmsCategory.PROMOTIONS to 2.9),
             "festive_sale" to mapOf(SmsCategory.PROMOTIONS to 2.9),
+            "black_friday" to mapOf(SmsCategory.PROMOTIONS to 2.8, SmsCategory.TRANSACTIONS to -1.0),
+            "trial_point" to mapOf(SmsCategory.PROMOTIONS to 2.8, SmsCategory.TRANSACTIONS to -1.0),
+            "trial_points" to mapOf(SmsCategory.PROMOTIONS to 2.8, SmsCategory.TRANSACTIONS to -1.0),
+            "bonus_points" to mapOf(SmsCategory.PROMOTIONS to 2.8, SmsCategory.TRANSACTIONS to -1.0),
+            "reward_points" to mapOf(SmsCategory.PROMOTIONS to 2.2, SmsCategory.TRANSACTIONS to -0.6),
+            "next_purchase" to mapOf(SmsCategory.PROMOTIONS to 2.6, SmsCategory.TRANSACTIONS to -1.2),
+            "limited_drop" to mapOf(SmsCategory.PROMOTIONS to 2.5, SmsCategory.TRANSACTIONS to -0.8),
+            "book_packages" to mapOf(SmsCategory.PROMOTIONS to 3.4, SmsCategory.TRANSACTIONS to -2.2),
+            "reasonable_rates" to mapOf(SmsCategory.PROMOTIONS to 2.6, SmsCategory.TRANSACTIONS to -1.5),
+            "irctctourism" to mapOf(SmsCategory.PROMOTIONS to 3.5, SmsCategory.TRANSACTIONS to -2.5),
+            "try_now" to mapOf(SmsCategory.PROMOTIONS to 2.3),
             "shop_now" to mapOf(SmsCategory.PROMOTIONS to 2.7),
             "order_now" to mapOf(SmsCategory.PROMOTIONS to 2.4),
             "buy_now" to mapOf(SmsCategory.PROMOTIONS to 2.5),
@@ -729,6 +786,16 @@ class SmsMlClassifier(private val context: Context? = null) {
             "autopay" to mapOf(SmsCategory.TRANSACTIONS to 2.8),
             "mandate" to mapOf(SmsCategory.TRANSACTIONS to 2.5),
             "broking_debit" to mapOf(SmsCategory.TRANSACTIONS to 3.2),
+            "traded_value" to mapOf(SmsCategory.TRANSACTIONS to 3.8, SmsCategory.PROMOTIONS to -1.8),
+            "stock_exchange" to mapOf(SmsCategory.TRANSACTIONS to 3.2, SmsCategory.PROMOTIONS to -1.2),
+            "cibil" to mapOf(SmsCategory.TRANSACTIONS to 3.8, SmsCategory.PROMOTIONS to -1.8),
+            "credit_score" to mapOf(SmsCategory.TRANSACTIONS to 2.8, SmsCategory.PROMOTIONS to -1.0),
+            "prescription" to mapOf(SmsCategory.TRANSACTIONS to 3.4, SmsCategory.PROMOTIONS to -1.5),
+            "pickup_reminder" to mapOf(SmsCategory.TRANSACTIONS to 3.6, SmsCategory.PROMOTIONS to -1.8),
+            "return_pick" to mapOf(SmsCategory.TRANSACTIONS to 3.0, SmsCategory.PROMOTIONS to -1.2),
+            "paypal" to mapOf(SmsCategory.TRANSACTIONS to 3.2, SmsCategory.PROMOTIONS to -1.5),
+            "kyc" to mapOf(SmsCategory.TRANSACTIONS to 2.4, SmsCategory.PROMOTIONS to -0.8),
+            "account_confirmation" to mapOf(SmsCategory.TRANSACTIONS to 3.4, SmsCategory.PROMOTIONS to -1.5),
             "outstanding" to mapOf(SmsCategory.TRANSACTIONS to 2.2),
             "demat" to mapOf(SmsCategory.TRANSACTIONS to 2.8),
             "cdsl" to mapOf(SmsCategory.TRANSACTIONS to 3.0),

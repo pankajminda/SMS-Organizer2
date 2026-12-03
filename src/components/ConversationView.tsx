@@ -15,6 +15,7 @@ import {
   Package,
   Pin,
   Plane,
+  Scissors,
   Send,
   ShieldBan,
   Star,
@@ -25,6 +26,7 @@ import {
 } from 'lucide-react';
 import { CleanupSettings, SimSlot, SmsCategory, SmsMessage, SmsThread } from '../types/sms';
 import { formatCurrency } from '../utils/smsParser';
+import { PartialCopyModal } from './PartialCopyModal';
 
 interface ConversationViewProps {
   thread: SmsThread | null;
@@ -92,6 +94,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   const [menuOpen, setMenuOpen] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [scheduledDateTime, setScheduledDateTime] = useState('');
+  const [partialCopyMsg, setPartialCopyMsg] = useState<SmsMessage | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -470,6 +473,15 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                   )}
                   <button
                     type="button"
+                    onClick={() => setPartialCopyMsg(msg)}
+                    title="Select & copy part of SMS"
+                    aria-label="Select and copy part of message"
+                    className="p-1 rounded opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-blue-600 dark:hover:text-blue-400 transition-opacity"
+                  >
+                    <Scissors className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => onToggleStarMessage(msg.id)}
                     aria-label={msg.starred ? 'Unstar message' : 'Star message'}
                     className={`p-1 rounded hover:text-amber-500 transition-colors ${
@@ -666,6 +678,15 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Partial Text Copy Modal */}
+      {partialCopyMsg && (
+        <PartialCopyModal
+          message={partialCopyMsg}
+          onClose={() => setPartialCopyMsg(null)}
+          onCopyText={onCopyText}
+        />
+      )}
     </div>
   );
 };
