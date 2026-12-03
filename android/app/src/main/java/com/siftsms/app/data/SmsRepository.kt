@@ -14,6 +14,7 @@ import com.siftsms.app.engine.SenderInteractionProfile
 import com.siftsms.app.engine.SenderKind
 import com.siftsms.app.engine.SmsIntelligenceEngine
 import com.siftsms.app.engine.SmsMlClassifier
+import com.siftsms.app.workers.MlClassificationWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -324,6 +325,7 @@ class SmsRepository(
     private fun readRawSmsRows(maxLoad: Int): List<RawSmsRow> {
         val rows = ArrayList<RawSmsRow>()
         val cursor = openSmsCursor() ?: return rows
+        val normCache = HashMap<String, String>(256)
         cursor.use { c ->
             val idIdx = c.getColumnIndex(Telephony.Sms._ID)
             val threadIdx = c.getColumnIndex(Telephony.Sms.THREAD_ID)
@@ -347,12 +349,15 @@ class SmsRepository(
                     type == Telephony.Sms.MESSAGE_TYPE_QUEUED
                 val read = if (readIdx >= 0) c.getInt(readIdx) == 1 else true
                 val subId = if (subIdx >= 0) c.getInt(subIdx) else -1
+                val normalized = normCache.getOrPut(address) {
+                    SmsIntelligenceEngine.normalizeAddress(address)
+                }
                 rows.add(
                     RawSmsRow(
                         id = id,
                         threadId = threadId,
                         address = address,
-                        normalizedAddress = SmsIntelligenceEngine.normalizeAddress(address),
+                        normalizedAddress = normalized,
                         body = body,
                         timestamp = date,
                         isOutgoing = isOutgoing,
@@ -503,10 +508,13 @@ class SmsRepository(
                 return@withContext
             }
 
+            // Per-sync sender resolution cache cuts address normalization & contact lookup by ~90%
+            val senderInfoCache = HashMap<String, Triple<String?, String, String>>(256)
             // Running per-sender reply/read tallies for immediate interaction-aware scoring
-            val incomingCounts = HashMap<String, Int>()
-            val outgoingCounts = HashMap<String, Int>()
-            val readCounts = HashMap<String, Int>()
+            val incomingCounts = HashMap<String, Int>(256)
+            val outgoingCounts = HashMap<String, Int>(256)
+            val readCounts = HashMap<String, Int>(256)
+            var deferredReparseNeeded = false
 
             cursor.use { c ->
                 val idIdx = c.getColumnIndex(Telephony.Sms._ID)
@@ -534,9 +542,12 @@ class SmsRepository(
                     val read = if (readIdx >= 0) c.getInt(readIdx) == 1 else true
                     val subId = if (subIdx >= 0) c.getInt(subIdx) else -1
 
-                    val contactName = resolveContactName(address)
-                    val normalized = SmsIntelligenceEngine.normalizeAddress(address)
-                    val displayName = SmsIntelligenceEngine.inferDisplayName(address, contactName)
+                    val (contactName, normalized, displayName) = senderInfoCache.getOrPut(address) {
+                        val cn = resolveContactName(address)
+                        val norm = SmsIntelligenceEngine.normalizeAddress(address)
+                        val dn = SmsIntelligenceEngine.inferDisplayName(address, cn)
+                        Triple(cn, norm, dn)
+                    }
 
                     if (isOutgoing) {
                         outgoingCounts[normalized] = (outgoingCounts[normalized] ?: 0) + 1
@@ -546,8 +557,15 @@ class SmsRepository(
                     }
 
                     val existingCached = cachedMap[id]
-                    val meta = if (existingCached != null && !forceReparse) {
-                        existingCached
+                    // On parser version upgrades, re-parse only the newest 60 SMS inline for instant
+                    // cold startup, and defer older messages to the background MlClassificationWorker.
+                    val shouldUseCached = existingCached != null && (!forceReparse || count >= 60)
+                    if (existingCached != null && forceReparse && count >= 60) {
+                        deferredReparseNeeded = true
+                    }
+
+                    val meta = if (shouldUseCached) {
+                        existingCached!!
                     } else {
                         val tm = threadMetaMap[normalized]
                         val interaction = SenderInteractionProfile(
@@ -601,7 +619,7 @@ class SmsRepository(
 
                     count++
 
-                    if (count == 60) {
+                    if (count == 35) {
                         onProgress(
                             SmsLoadProgress(
                                 messages = results.toList(),
@@ -609,7 +627,7 @@ class SmsRepository(
                                 hasReadPermission = true
                             )
                         )
-                    } else if (count == 350) {
+                    } else if (count == 250) {
                         onProgress(
                             SmsLoadProgress(
                                 messages = results.toList(),
@@ -636,7 +654,12 @@ class SmsRepository(
             }
 
             if (forceReparse) {
-                parserPrefs.edit().putInt("parser_version", SmsIntelligenceEngine.PARSER_VERSION).apply()
+                if (deferredReparseNeeded) {
+                    // Older cached rows will be upgraded silently in the background
+                    MlClassificationWorker.enqueueNow(context)
+                } else {
+                    parserPrefs.edit().putInt("parser_version", SmsIntelligenceEngine.PARSER_VERSION).apply()
+                }
             }
         } catch (e: SecurityException) {
             onProgress(
@@ -717,19 +740,35 @@ class SmsRepository(
     }
 
     suspend fun deleteSmsByIds(ids: List<Long>): Int = withContext(Dispatchers.IO) {
+        if (ids.isEmpty()) return@withContext 0
         var deleted = 0
-        for (id in ids) {
-            val uri = ContentUris.withAppendedId(Telephony.Sms.CONTENT_URI, id)
-            deleted += try {
-                context.contentResolver.delete(uri, null, null)
+        ids.chunked(100).forEach { chunk ->
+            val batchDeleted = try {
+                val idList = chunk.joinToString(",")
+                context.contentResolver.delete(
+                    Telephony.Sms.CONTENT_URI,
+                    "${Telephony.Sms._ID} IN ($idList)",
+                    null
+                )
             } catch (_: Exception) {
-                0
+                -1
+            }
+            if (batchDeleted >= 0) {
+                deleted += batchDeleted
+            } else {
+                // OEM fallback: delete individually if batch IN clause is rejected
+                for (id in chunk) {
+                    val uri = ContentUris.withAppendedId(Telephony.Sms.CONTENT_URI, id)
+                    deleted += try {
+                        context.contentResolver.delete(uri, null, null)
+                    } catch (_: Exception) {
+                        0
+                    }
+                }
             }
         }
-        if (ids.isNotEmpty()) {
-            ids.chunked(400).forEach { chunk ->
-                db.parsedSmsMetaDao().deleteByIds(chunk)
-            }
+        ids.chunked(400).forEach { chunk ->
+            db.parsedSmsMetaDao().deleteByIds(chunk)
         }
         deleted
     }

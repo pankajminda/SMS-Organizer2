@@ -29,6 +29,7 @@ import com.siftsms.app.workers.MlClassificationWorker
 import com.siftsms.app.workers.ScheduledSmsWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -67,10 +68,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val contacts: StateFlow<List<ContactEntry>> = _contacts
 
     private var refreshJob: Job? = null
+    private var observerDebounceJob: Job? = null
+    private var lastSyncedAtMillis: Long = 0L
+    private var suppressObserverUntilMillis: Long = 0L
 
     private val smsObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
-            refreshState()
+            // Skip redundant full reload immediately after our own optimistic write (mark read/delete)
+            if (System.currentTimeMillis() < suppressObserverUntilMillis) return
+            observerDebounceJob?.cancel()
+            observerDebounceJob = viewModelScope.launch {
+                delay(350L)
+                refreshState()
+            }
         }
     }
 
@@ -125,7 +135,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     meta?.blocked == true -> SmsCategory.SPAM
                     meta?.categoryOverride != null -> meta.categoryOverride
                     lastIncoming != null -> lastIncoming.meta.detectedCategory
-                    else -> SmsCategory.PERSONAL
+                    else -> latest.meta.detectedCategory
                 }
                 SmsThreadSummary(
                     normalizedAddress = normAddr,
@@ -149,10 +159,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /**
+     * Called from MainActivity.onResume(): avoids redundant 3,000-SMS reloads when returning
+     * from another app if data is already loaded and permissions have not changed.
+     */
+    fun refreshIfNeeded() {
+        val nowDefault = DefaultSmsRoleHelper.isDefaultSmsApp(app)
+        val nowHasRead = repo.hasReadSmsPermission()
+        val roleChanged = nowDefault != _isDefaultSms.value || nowHasRead != _hasReadSmsPermission.value
+        val stale = (System.currentTimeMillis() - lastSyncedAtMillis) > 120_000L
+
+        _isDefaultSms.value = nowDefault
+        _hasReadSmsPermission.value = nowHasRead
+        if (_activeSims.value.isEmpty()) {
+            _activeSims.value = SmsSenderManager.getActiveSims(app)
+        }
+
+        if (_messages.value.isEmpty() || roleChanged || stale) {
+            refreshState()
+        }
+    }
+
     fun refreshState() {
         _isDefaultSms.value = DefaultSmsRoleHelper.isDefaultSmsApp(app)
         _hasReadSmsPermission.value = repo.hasReadSmsPermission()
-        _activeSims.value = SmsSenderManager.getActiveSims(app)
+        if (_activeSims.value.isEmpty()) {
+            _activeSims.value = SmsSenderManager.getActiveSims(app)
+        }
 
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
@@ -163,25 +196,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _messages.value = progress.messages
                 _syncError.value = progress.error
                 if (progress.isComplete) {
+                    lastSyncedAtMillis = System.currentTimeMillis()
                     _isLoading.value = false
                 }
             }
-            _contacts.value = repo.getContacts()
+            if (_contacts.value.isEmpty()) {
+                _contacts.value = repo.getContacts()
+            }
             _isLoading.value = false
         }
     }
 
     fun markThreadRead(address: String) {
+        val norm = com.siftsms.app.engine.SmsIntelligenceEngine.normalizeAddress(address)
+        val hasUnread = _messages.value.any { it.normalizedAddress == norm && !it.isOutgoing && !it.read }
+        if (!hasUnread) return
+
+        // Instant optimistic UI update (0ms latency)
+        _messages.value = _messages.value.map { msg ->
+            if (msg.normalizedAddress == norm && !msg.isOutgoing && !msg.read) {
+                msg.copy(read = true)
+            } else msg
+        }
+        suppressObserverUntilMillis = System.currentTimeMillis() + 600L
         viewModelScope.launch {
             repo.markThreadRead(address)
-            refreshState()
         }
     }
 
     fun markThreadUnread(address: String) {
+        val norm = com.siftsms.app.engine.SmsIntelligenceEngine.normalizeAddress(address)
+        val latestIncomingId = _messages.value
+            .filter { it.normalizedAddress == norm && !it.isOutgoing }
+            .maxByOrNull { it.timestamp }
+            ?.id ?: return
+
+        // Instant optimistic UI update
+        _messages.value = _messages.value.map { msg ->
+            if (msg.id == latestIncomingId) msg.copy(read = false) else msg
+        }
+        suppressObserverUntilMillis = System.currentTimeMillis() + 600L
         viewModelScope.launch {
             repo.markThreadUnread(address)
-            refreshState()
         }
     }
 
@@ -199,10 +255,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 Toast.makeText(app, "Set SMS Organizer2 as Default SMS App to delete SMS", Toast.LENGTH_SHORT).show()
                 return@launch
             }
+            _messages.value = _messages.value.filterNot { it.id == smsId }
+            suppressObserverUntilMillis = System.currentTimeMillis() + 600L
             val deleted = repo.deleteSmsByIds(listOf(smsId))
-            refreshState()
             if (deleted > 0) {
                 Toast.makeText(app, "Message deleted", Toast.LENGTH_SHORT).show()
+            } else {
+                refreshState()
             }
         }
     }
@@ -216,17 +275,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             val normSet = targetThreads.map { it.normalizedAddress }.toSet()
             val ids = _messages.value.filter { it.normalizedAddress in normSet }.map { it.id }
+            // Instant optimistic removal from UI
+            _messages.value = _messages.value.filterNot { it.normalizedAddress in normSet }
+            suppressObserverUntilMillis = System.currentTimeMillis() + 800L
             val deleted = repo.deleteSmsByIds(ids)
-            refreshState()
             Toast.makeText(app, "Deleted $deleted message(s)", Toast.LENGTH_SHORT).show()
         }
     }
 
     fun batchMarkRead(targetThreads: List<SmsThreadSummary>) {
         if (targetThreads.isEmpty()) return
+        val normSet = targetThreads.map { it.normalizedAddress }.toSet()
+        _messages.value = _messages.value.map { msg ->
+            if (msg.normalizedAddress in normSet && !msg.isOutgoing && !msg.read) {
+                msg.copy(read = true)
+            } else msg
+        }
+        suppressObserverUntilMillis = System.currentTimeMillis() + 800L
         viewModelScope.launch {
             targetThreads.forEach { repo.markThreadRead(it.rawAddress) }
-            refreshState()
             Toast.makeText(app, "Marked ${targetThreads.size} conversation(s) read", Toast.LENGTH_SHORT).show()
         }
     }
@@ -337,23 +404,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleStar(smsId: Long, currentlyStarred: Boolean) {
+        val next = !currentlyStarred
+        _messages.value = _messages.value.map { msg ->
+            if (msg.id == smsId) msg.copy(meta = msg.meta.copy(starred = next)) else msg
+        }
         viewModelScope.launch {
-            repo.setMessageStarred(smsId, !currentlyStarred)
-            refreshState()
+            repo.setMessageStarred(smsId, next)
         }
     }
 
     fun toggleReminderComplete(smsId: Long, currentlyCompleted: Boolean) {
+        val next = !currentlyCompleted
+        _messages.value = _messages.value.map { msg ->
+            if (msg.id == smsId) msg.copy(meta = msg.meta.copy(reminderCompleted = next)) else msg
+        }
         viewModelScope.launch {
-            repo.setReminderCompleted(smsId, !currentlyCompleted)
-            refreshState()
+            repo.setReminderCompleted(smsId, next)
         }
     }
 
     fun dismissOffer(smsId: Long) {
+        _messages.value = _messages.value.map { msg ->
+            if (msg.id == smsId) msg.copy(meta = msg.meta.copy(offerDismissed = true)) else msg
+        }
         viewModelScope.launch {
             repo.dismissOffer(smsId)
-            refreshState()
         }
     }
 

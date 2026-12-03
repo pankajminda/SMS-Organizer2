@@ -45,10 +45,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.siftsms.app.data.SmsCategory
 import com.siftsms.app.data.SmsRecord
-import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -191,6 +189,10 @@ fun FinancePassbookTab(
     val filteredTxns = remember(periodTxns, selectedFilter) {
         periodTxns.filter { msg -> matchesFinanceFilter(msg, selectedFilter) }
     }
+    val selectedCategoryTotal = remember(filteredTxns, selectedFilter) {
+        if (selectedFilter == FinanceFilter.ALL) 0.0
+        else filteredTxns.sumOf { it.meta.txnAmount ?: 0.0 }
+    }
 
     val creditColor = Color(0xFF059669) // Emerald 600
     val debitAccent = Color(0xFFDC2626) // Red 600
@@ -266,7 +268,7 @@ fun FinancePassbookTab(
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "$currency${formatMoney(periodDebit)}",
+                                text = "$currency${formatMoneyFast(periodDebit)}",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
@@ -290,7 +292,7 @@ fun FinancePassbookTab(
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "$currency${formatMoney(periodCredit)}",
+                                text = "$currency${formatMoneyFast(periodCredit)}",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
@@ -315,7 +317,7 @@ fun FinancePassbookTab(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "This Month: $currency${formatMoney(thisMonthSpent)}  ·  Last Month: $currency${formatMoney(lastMonthSpent)}",
+                                text = "This Month: $currency${formatMoneyFast(thisMonthSpent)}  ·  Last Month: $currency${formatMoneyFast(lastMonthSpent)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -414,8 +416,10 @@ fun FinancePassbookTab(
                                         }
                                     }
 
+                                    val formattedBal = remember(card.balance) { formatMoneyFast(card.balance) }
+                                    val updatedLabel = remember(card.updatedAt) { "Updated ${formatShortTime(card.updatedAt)}" }
                                     Text(
-                                        text = "${card.currency}${formatMoney(card.balance)}",
+                                        text = "${card.currency}$formattedBal",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontFamily = FontFamily.Monospace,
                                         fontWeight = FontWeight.Bold,
@@ -423,7 +427,7 @@ fun FinancePassbookTab(
                                     )
 
                                     Text(
-                                        text = "Updated ${formatShortTime(card.updatedAt)}",
+                                        text = updatedLabel,
                                         fontSize = 10.5.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -452,9 +456,8 @@ fun FinancePassbookTab(
                         color = MaterialTheme.colorScheme.primary
                     )
                     if (selectedFilter != FinanceFilter.ALL) {
-                        val catTotal = filteredTxns.sumOf { it.meta.txnAmount ?: 0.0 }
                         Text(
-                            text = "$currency${formatMoney(catTotal)}",
+                            text = "$currency${formatMoneyFast(selectedCategoryTotal)}",
                             style = MaterialTheme.typography.labelMedium,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.SemiBold,
@@ -524,6 +527,8 @@ fun FinancePassbookTab(
                 val m = msg.meta
                 val merchant = m.txnMerchant?.takeIf { it.isNotBlank() } ?: msg.senderName
                 val avatarColor = remember(merchant) { pickSenderAvatarColor(merchant) }
+                val initials = remember(merchant) { senderInitials(merchant) }
+                val txnTime = remember(msg.timestamp) { formatShortTime(msg.timestamp) }
                 val isCredit = m.txnType == "CREDIT"
                 val txnCurrency = m.txnCurrency ?: currency
 
@@ -546,7 +551,7 @@ fun FinancePassbookTab(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
-                                    text = senderInitials(merchant),
+                                    text = initials,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color.White
@@ -564,20 +569,22 @@ fun FinancePassbookTab(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            val subtitleParts = listOfNotNull(
-                                m.txnBankName?.takeIf { it.isNotBlank() },
-                                m.txnAccountMask?.takeIf { it.isNotBlank() && it != "••0000" },
-                                m.txnMethod?.takeIf { it.isNotBlank() && it != "Account" }
-                            )
+                            val subtitleText = remember(m.txnBankName, m.txnAccountMask, m.txnMethod, m.txnCategory) {
+                                listOfNotNull(
+                                    m.txnBankName?.takeIf { it.isNotBlank() },
+                                    m.txnAccountMask?.takeIf { it.isNotBlank() && it != "••0000" },
+                                    m.txnMethod?.takeIf { it.isNotBlank() && it != "Account" }
+                                ).joinToString(" · ").ifBlank { m.txnCategory ?: "Transaction" }
+                            }
                             Text(
-                                text = subtitleParts.joinToString(" · ").ifBlank { m.txnCategory ?: "Transaction" },
+                                text = subtitleText,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${m.txnCategory ?: "Other"} · ${formatShortTime(msg.timestamp)}",
+                                text = "${m.txnCategory ?: "Other"} · $txnTime",
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                                 maxLines = 1,
@@ -590,7 +597,7 @@ fun FinancePassbookTab(
                         Column(horizontalAlignment = Alignment.End) {
                             val prefix = if (isCredit) "+" else "-"
                             Text(
-                                text = "$prefix$txnCurrency${formatMoney(m.txnAmount ?: 0.0)}",
+                                text = "$prefix$txnCurrency${formatMoneyFast(m.txnAmount ?: 0.0)}",
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
@@ -598,7 +605,7 @@ fun FinancePassbookTab(
                             )
                             m.txnBalance?.let { bal ->
                                 Text(
-                                    text = "Bal $txnCurrency${formatMoney(bal)}",
+                                    text = "Bal $txnCurrency${formatMoneyFast(bal)}",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontFamily = FontFamily.Monospace,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -631,11 +638,4 @@ private fun matchesFinanceFilter(msg: SmsRecord, filter: FinanceFilter): Boolean
         FinanceFilter.CREDITS -> m.txnType == "CREDIT"
         FinanceFilter.OTHER -> cat.isBlank() || cat.equals("Other", true)
     }
-}
-
-private fun formatMoney(amount: Double): String {
-    val nf = NumberFormat.getNumberInstance(Locale.getDefault())
-    nf.maximumFractionDigits = if (amount % 1.0 == 0.0) 0 else 2
-    nf.minimumFractionDigits = 0
-    return nf.format(amount)
 }

@@ -125,21 +125,153 @@ function classifyExpenseCategory(text: string, merchant: string, isCredit: boole
   return 'Other';
 }
 
+const OTP_CURRENCY_PREFIX_REGEX = /(?:₹|Rs\.?|INR|\$|USD|€|£)\s*\d/i;
+const OTP_NON_OTP_PREFIX_REGEX =
+  /(?:ending(?:\s+in)?|a\/c|acct|account|card|xx+|x{2,4}|ref(?:\s*no\.?)?|order(?:\s*id)?|txn|utr|call|dial|helpline|toll[\s-]?free|no\.)\s*[:#-]*\s*$/i;
+const SOFT_AUTH_CONTEXT_REGEX =
+  /\b(otp|one[\s-]?time|verif(?:y|ication)|passcode|pin|login|sign[\s-]?in|auth(?:enticat(?:e|ion))?|do\s+not\s+share|never\s+share|valid\s+for\s+\d+\s*(?:min|sec)|expires?\s+in\s+\d+)\b/i;
+
+function isValidOtpCandidate(code: string, body: string): boolean {
+  if (code.length < 4 || code.length > 8) return false;
+  if (/^202[4-8]$/.test(code)) {
+    const explicit = new RegExp(`(?:otp|code|pin)\\s*(?:is|:)?\\s*${code}\\b`, 'i');
+    if (!explicit.test(body)) return false;
+  }
+  return true;
+}
+
+function isExcludedOtpNumberContext(text: string, matchIndex: number, candidate: string): boolean {
+  const currencyWindow = text.slice(Math.max(0, matchIndex - 8), matchIndex);
+  if (OTP_CURRENCY_PREFIX_REGEX.test(currencyWindow + candidate)) return true;
+
+  const prefixWindow = text.slice(Math.max(0, matchIndex - 22), matchIndex);
+  if (OTP_NON_OTP_PREFIX_REGEX.test(prefixWindow)) return true;
+
+  return false;
+}
+
+/**
+ * Secondary fallback Regex engine dedicated to multi-line SMS messages where the OTP code
+ * appears on a trailing line or at the very end of the text body.
+ */
+function extractMultilineTrailingOtp(body: string): string | undefined {
+  const rawLines = body
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  if (rawLines.length < 2) return undefined;
+
+  // Stage 1: Standard WebOTP trailing line ("@domain.com #123456")
+  for (const line of rawLines.slice(-2).reverse()) {
+    const webOtp = line.match(/^@[A-Za-z0-9.-]+\s+#(\d{4,8})\s*$/);
+    if (webOtp && isValidOtpCandidate(webOtp[1], body)) return webOtp[1];
+  }
+
+  // Strip trailing SMS Retriever app-hash lines (e.g. "/wAX/OsgZgE")
+  const meaningfulLines = [...rawLines];
+  while (meaningfulLines.length > 1) {
+    const tail = meaningfulLines[meaningfulLines.length - 1];
+    const looksLikeAppHash =
+      !tail.includes(' ') &&
+      /^[A-Za-z0-9+/=_-]{8,16}$/.test(tail) &&
+      /[A-Za-z]/.test(tail) &&
+      !/^\d+$/.test(tail);
+    if (looksLikeAppHash) {
+      meaningfulLines.pop();
+    } else {
+      break;
+    }
+  }
+
+  const trailingLines = meaningfulLines.slice(-2).reverse();
+
+  // Stage 2: Dedicated standalone OTP line at the end (e.g. "849201", "- 849201", "482 916")
+  for (const line of trailingLines) {
+    const standalone = line.match(
+      /^\s*(?:[A-Z]-|[-•>*#:[(]\s*)?(\d{4,8}|\d{3}[\s-]\d{3})\s*[\]).!]?\s*$/
+    );
+    if (standalone) {
+      const normalized = standalone[1].replace(/[\s-]/g, '');
+      if (isValidOtpCandidate(normalized, body)) return normalized;
+    }
+  }
+
+  // Stage 3: Labelled code at the end of a trailing line (e.g. "Code: 849201")
+  for (const line of trailingLines) {
+    const labelled = line.match(
+      /(?:otp|code|pin|passcode|password|token|is)\s*[:=#-]?\s*(?:[A-Z]-)?(\d{4,8}|\d{3}[\s-]\d{3})\s*[.!]?\s*$/i
+    );
+    if (labelled) {
+      const normalized = labelled[1].replace(/[\s-]/g, '');
+      if (isValidOtpCandidate(normalized, body)) return normalized;
+    }
+  }
+
+  // Stage 4: Bare 4-8 digit code anchored at the very end of the final meaningful line
+  const finalLine = meaningfulLines[meaningfulLines.length - 1];
+  const endAnchored = finalLine.match(/\b(\d{4,8})\b\s*[.!]?\s*$/);
+  if (endAnchored && endAnchored.index !== undefined) {
+    const candidate = endAnchored[1];
+    if (
+      !isExcludedOtpNumberContext(finalLine, endAnchored.index, candidate) &&
+      isValidOtpCandidate(candidate, body)
+    ) {
+      return candidate;
+    }
+  }
+
+  return undefined;
+}
+
 export function extractOtp(body: string, senderName: string, timestamp: number): ParsedOtp | undefined {
   const otpKeywordRegex =
     /(<#>|\b(?:otp|one[\s-]?time[\s-]?(?:password|pin|code)|verification\s+code|confirmation\s+(?:pin|code)|security\s+code|passcode|login\s+code|auth(?:entication)?\s+code|delivery\s+(?:otp|pin|code)|code\s+is)\b)/i;
-  if (!otpKeywordRegex.test(body)) return undefined;
+  const hasPrimaryKeyword = otpKeywordRegex.test(body);
+  const isMultiLine = /\r?\n/.test(body);
+  const hasSoftMultiLineContext = isMultiLine && SOFT_AUTH_CONTEXT_REGEX.test(body);
 
-  const beforeContext = body.match(
-    /(?:<#>\s*|\buse\s+|\benter\s+)?\b(\d{4,8})\b(?=\s+(?:is\s+(?:your|the|a)|as\s+(?:your|the)|for\s+(?:verifying|login|your|confirming)|to\s+(?:verify|confirm)))/i
-  );
-  const afterContext = body.match(
-    /(?:otp|verification\s+code|confirmation\s+pin|confirmation\s+code|security\s+code|login\s+code|passcode|code|pin)(?:\s+(?:for\s+\w+|to\s+\w+)){0,3}(?:\s+is|\s*[:#=-])?\s*(?:[A-Z]-)?(\d{4,8})\b/i
-  );
-  const retrieverMatch = body.match(/<#>[^\d]{0,24}\b(\d{4,8})\b/);
-  const fallbackMatch = body.match(/\b(\d{6})\b/) || body.match(/\b(\d{4,5})\b/);
+  if (!hasPrimaryKeyword && !hasSoftMultiLineContext) return undefined;
 
-  const code = beforeContext?.[1] || afterContext?.[1] || retrieverMatch?.[1] || fallbackMatch?.[1];
+  let code: string | undefined;
+
+  // Primary Engine: High-precision inline context matches
+  if (hasPrimaryKeyword) {
+    const beforeContext = body.match(
+      /(?:<#>\s*|\buse\s+|\benter\s+)?\b(\d{4,8})\b(?=\s+(?:is\s+(?:your|the|a)|as\s+(?:your|the)|for\s+(?:verifying|login|your|confirming)|to\s+(?:verify|confirm)))/i
+    );
+    const afterContext = body.match(
+      /(?:otp|verification\s+code|confirmation\s+pin|confirmation\s+code|security\s+code|login\s+code|passcode|code|pin)(?:\s+(?:for\s+\w+|to\s+\w+)){0,3}(?:\s+is|\s*[:#=-])?\s*(?:[A-Z]-)?(\d{4,8})\b/i
+    );
+    const retrieverMatch = body.match(/<#>[^\d]{0,24}\b(\d{4,8})\b/);
+
+    for (const candidate of [beforeContext?.[1], afterContext?.[1], retrieverMatch?.[1]]) {
+      if (candidate && isValidOtpCandidate(candidate, body)) {
+        code = candidate;
+        break;
+      }
+    }
+  }
+
+  // Secondary Fallback Engine: Multi-line SMS where the OTP sits at the end of the text body
+  if (!code && isMultiLine) {
+    code = extractMultilineTrailingOtp(body);
+  }
+
+  // Final Inline Fallback (with non-OTP prefix filtering)
+  if (!code && hasPrimaryKeyword) {
+    const inlineRegex = /\b(\d{4,8})\b(?!\s*(?:\.\d|am\b|pm\b|hrs?\b|mins?\b|days?\b|gb\b|mb\b|rs\b|inr\b|usd\b))/gi;
+    let m: RegExpExecArray | null;
+    while ((m = inlineRegex.exec(body)) !== null) {
+      const candidate = m[1];
+      if (isExcludedOtpNumberContext(body, m.index, candidate)) continue;
+      if (isValidOtpCandidate(candidate, body)) {
+        code = candidate;
+        break;
+      }
+    }
+  }
+
   if (!code) return undefined;
 
   const minMatch = body.match(/valid\s+(?:for\s+)?(\d+)\s*(min|minute|mins|minutes)/i);

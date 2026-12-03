@@ -85,20 +85,34 @@ class SmsMlClassifier(private val context: Context? = null) {
 
     private var trainedExamplesCount: Int = 0
     private var lastTrainedAtMillis: Long = 0L
+    private var cachedVocabSize: Int = 0
+    @Volatile
+    private var isLoaded: Boolean = false
 
-    init {
-        loadFromDisk()
+    /**
+     * Loads the persisted online Naive Bayes model from disk at most once.
+     * Safe to pre-warm on Dispatchers.IO from Application.onCreate().
+     */
+    fun ensureLoaded() {
+        if (isLoaded) return
+        synchronized(lock) {
+            if (!isLoaded) {
+                loadFromDiskLocked()
+                isLoaded = true
+            }
+        }
     }
 
-    fun getSummary(): MlModelSummary = synchronized(lock) {
-        val vocab = hashSetOf<String>()
-        tokenCounts.values.forEach { vocab.addAll(it.keys) }
-        MlModelSummary(
-            trainedExamples = trainedExamplesCount,
-            vocabularySize = vocab.size,
-            trackedSenders = senderHistoryWeights.size,
-            lastTrainedAtMillis = lastTrainedAtMillis
-        )
+    fun getSummary(): MlModelSummary {
+        ensureLoaded()
+        return synchronized(lock) {
+            MlModelSummary(
+                trainedExamples = trainedExamplesCount,
+                vocabularySize = cachedVocabSize,
+                trackedSenders = senderHistoryWeights.size,
+                lastTrainedAtMillis = lastTrainedAtMillis
+            )
+        }
     }
 
     fun classify(input: MlFeatureInput): MlPrediction {
@@ -116,7 +130,11 @@ class SmsMlClassifier(private val context: Context? = null) {
             )
         }
         if (input.isOutgoing) {
-            val cat = if (input.senderKind == SenderKind.PERSONAL_NUMBER || input.isSavedContact) {
+            val digitsOnly = input.address.filter { it.isDigit() }
+            val isHumanTarget = input.senderKind == SenderKind.PERSONAL_NUMBER ||
+                (input.isSavedContact && digitsOnly.length >= 10 && !input.address.any { it.isLetter() } &&
+                    !digitsOnly.endsWith("140") && !digitsOnly.startsWith("1800") && !digitsOnly.startsWith("1860"))
+            val cat = if (isHumanTarget) {
                 SmsCategory.PERSONAL
             } else {
                 SmsCategory.TRANSACTIONS
@@ -140,18 +158,20 @@ class SmsMlClassifier(private val context: Context? = null) {
         scoreSenderIdentity(input, logits)
 
         // 2. Pillar 2: Weighted Keyword, Bigram, & Structural Feature Scoring
-        val tokens = tokenize(input.body)
-        scoreKeywordsAndStructure(input, tokens, logits)
+        val uniqueTokens = tokenize(input.body).distinct()
+        scoreKeywordsAndStructure(input, uniqueTokens, logits)
 
         // 3. Pillar 3: Historical Interaction Signals
         input.interaction?.let { scoreInteractions(input, it, logits) }
 
         // 4. Online-Learned Naive Bayes & Learned Sender Priors
-        scoreOnlineModel(input.normalizedAddress, tokens, logits)
+        scoreOnlineModel(input.normalizedAddress, uniqueTokens, logits)
 
-        // Strict business-sender constraint: non-personal shortcodes/TRAI headers cannot win PERSONAL
-        // unless the user explicitly overrode the sender to PERSONAL
-        val isHumanSender = input.senderKind == SenderKind.PERSONAL_NUMBER || input.isSavedContact
+        // Strict business-sender constraint: shortcodes/TRAI/alphanumeric headers cannot win PERSONAL
+        // even if saved in Contacts, unless the user explicitly overrode the thread to PERSONAL
+        val digitsOnly = input.address.filter { it.isDigit() }
+        val isHumanSender = input.senderKind == SenderKind.PERSONAL_NUMBER ||
+            (input.isSavedContact && digitsOnly.length >= 10 && !input.address.any { it.isLetter() })
         if (!isHumanSender && input.interaction?.userCategoryOverride != SmsCategory.PERSONAL) {
             logits[SmsCategory.PERSONAL] = (logits[SmsCategory.PERSONAL] ?: 0.0) - 9.0
         }
@@ -178,6 +198,7 @@ class SmsMlClassifier(private val context: Context? = null) {
         persist: Boolean = true
     ) {
         val tokens = tokenize(body)
+        ensureLoaded()
         synchronized(lock) {
             val catTokens = tokenCounts.getOrPut(targetCategory) { mutableMapOf() }
             for (tok in tokens.take(60)) {
@@ -192,6 +213,7 @@ class SmsMlClassifier(private val context: Context? = null) {
 
             trainedExamplesCount++
             lastTrainedAtMillis = System.currentTimeMillis()
+            recomputeVocabSizeLocked()
             if (persist) saveToDiskLocked()
         }
     }
@@ -204,6 +226,7 @@ class SmsMlClassifier(private val context: Context? = null) {
         examples: List<Triple<String, String, Pair<SmsCategory, Double>>>
     ) {
         synchronized(lock) {
+            isLoaded = true
             SmsCategory.entries.forEach { cat ->
                 tokenCounts[cat]?.clear()
                 classTokenTotals[cat] = 0.0
@@ -226,8 +249,15 @@ class SmsMlClassifier(private val context: Context? = null) {
                 trainedExamplesCount++
             }
             lastTrainedAtMillis = System.currentTimeMillis()
+            recomputeVocabSizeLocked()
             saveToDiskLocked()
         }
+    }
+
+    private fun recomputeVocabSizeLocked() {
+        val vocab = hashSetOf<String>()
+        tokenCounts.values.forEach { vocab.addAll(it.keys) }
+        cachedVocabSize = vocab.size
     }
 
     private fun scoreSenderIdentity(input: MlFeatureInput, logits: MutableMap<SmsCategory, Double>) {
@@ -297,21 +327,31 @@ class SmsMlClassifier(private val context: Context? = null) {
             add(logits, SmsCategory.SPAM, 7.0)
         }
 
-        // Weighted unigram & bigram log-odds scoring (distinct tokens to prevent single-word flooding)
-        val uniqueTokens = tokens.distinct()
-        for (tok in uniqueTokens) {
+        // Weighted unigram & bigram log-odds scoring (already deduplicated to prevent single-word flooding)
+        for (tok in tokens) {
             val weights = BASE_FEATURE_WEIGHTS[tok] ?: continue
             weights.forEach { (cat, w) -> add(logits, cat, w) }
         }
 
-        // Structural / stylistic features
+        // Structural / stylistic features (single pass over characters for punctuation & casing)
         val hasUrl = URL_REGEX.containsMatchIn(body)
         val hasShortLink = SHORT_LINK_REGEX.containsMatchIn(body)
-        val hasPercent = body.contains('%')
         val hasCurrency = CURRENCY_REGEX.containsMatchIn(body)
-        val exclamationCount = body.count { it == '!' }
-        val letters = body.count { it.isLetter() }
-        val uppercaseRatio = if (letters >= 12) body.count { it.isUpperCase() }.toDouble() / letters else 0.0
+        var hasPercent = false
+        var exclamationCount = 0
+        var letters = 0
+        var uppercaseLetters = 0
+        for (ch in body) {
+            when {
+                ch == '%' -> hasPercent = true
+                ch == '!' -> exclamationCount++
+                ch.isLetter() -> {
+                    letters++
+                    if (ch.isUpperCase()) uppercaseLetters++
+                }
+            }
+        }
+        val uppercaseRatio = if (letters >= 12) uppercaseLetters.toDouble() / letters else 0.0
 
         if (hasUrl) {
             add(logits, SmsCategory.PROMOTIONS, 0.85)
@@ -412,53 +452,58 @@ class SmsMlClassifier(private val context: Context? = null) {
 
     private fun scoreOnlineModel(
         normalizedAddress: String,
-        tokens: List<String>,
+        uniqueTokens: List<String>,
         logits: MutableMap<SmsCategory, Double>
-    ) = synchronized(lock) {
-        if (trainedExamplesCount == 0) return
+    ) {
+        ensureLoaded()
+        synchronized(lock) {
+            if (trainedExamplesCount == 0) return
 
-        // A. Learned sender-level history affinity
-        val senderCounts = senderHistoryWeights[normalizedAddress]
-        if (senderCounts != null && senderCounts.isNotEmpty()) {
-            val total = senderCounts.values.sum().coerceAtLeast(1.0)
-            for ((cat, cnt) in senderCounts) {
-                val share = cnt / total
-                add(logits, cat, share * 2.8)
-            }
-        }
-
-        // B. Laplace-smoothed Multinomial Naive Bayes token log-likelihoods
-        val vocabSize = tokenCounts.values.flatMap { it.keys }.toSet().size.coerceAtLeast(1)
-        val alpha = 1.0
-        val nbScale = (trainedExamplesCount.toDouble() / 12.0).coerceIn(0.15, 0.85)
-
-        val uniqueTokens = tokens.distinct().take(40)
-        if (uniqueTokens.isNotEmpty()) {
-            val nbRaw = mutableMapOf<SmsCategory, Double>()
-            for (cat in SmsCategory.entries) {
-                val catTotal = classTokenTotals[cat] ?: 0.0
-                val catMap = tokenCounts[cat] ?: emptyMap()
-                var logSum = 0.0
-                for (tok in uniqueTokens) {
-                    val c = catMap[tok] ?: 0.0
-                    logSum += ln((c + alpha) / (catTotal + alpha * vocabSize))
+            // A. Learned sender-level history affinity
+            val senderCounts = senderHistoryWeights[normalizedAddress]
+            if (senderCounts != null && senderCounts.isNotEmpty()) {
+                val total = senderCounts.values.sum().coerceAtLeast(1.0)
+                for ((cat, cnt) in senderCounts) {
+                    val share = cnt / total
+                    add(logits, cat, share * 2.8)
                 }
-                nbRaw[cat] = logSum / uniqueTokens.size.toDouble()
             }
-            // Center Naive Bayes log-likelihoods around mean before adding to logits
-            val meanNb = nbRaw.values.average()
-            for ((cat, value) in nbRaw) {
-                add(logits, cat, (value - meanNb) * nbScale * 2.0)
+
+            // B. Laplace-smoothed Multinomial Naive Bayes token log-likelihoods (O(1) cached vocabSize)
+            val vocabSize = cachedVocabSize.coerceAtLeast(1)
+            val alpha = 1.0
+            val nbScale = (trainedExamplesCount.toDouble() / 12.0).coerceIn(0.15, 0.85)
+
+            val cappedCount = uniqueTokens.size.coerceAtMost(40)
+            if (cappedCount > 0) {
+                val nbRaw = mutableMapOf<SmsCategory, Double>()
+                for (cat in SmsCategory.entries) {
+                    val catTotal = classTokenTotals[cat] ?: 0.0
+                    val catMap = tokenCounts[cat] ?: emptyMap()
+                    var logSum = 0.0
+                    val denom = catTotal + alpha * vocabSize
+                    for (i in 0 until cappedCount) {
+                        val c = catMap[uniqueTokens[i]] ?: 0.0
+                        logSum += ln((c + alpha) / denom)
+                    }
+                    nbRaw[cat] = logSum / cappedCount.toDouble()
+                }
+                // Center Naive Bayes log-likelihoods around mean before adding to logits
+                val meanNb = nbRaw.values.average()
+                for ((cat, value) in nbRaw) {
+                    add(logits, cat, (value - meanNb) * nbScale * 2.0)
+                }
             }
         }
     }
 
     private fun tokenize(text: String): List<String> {
+        if (text.isBlank()) return emptyList()
         val rawWords = text.lowercase()
-            .replace(Regex("https?://\\S+"), " __url__ ")
-            .replace(Regex("[^a-z0-9₹\$%]+"), " ")
+            .replace(URL_TOKEN_REGEX, " __url__ ")
+            .replace(NON_TOKEN_CHAR_REGEX, " ")
             .trim()
-            .split(Regex("\\s+"))
+            .split(WHITESPACE_REGEX)
             .filter { it.length >= 2 && it !in STOP_WORDS && !it.all { ch -> ch.isDigit() } }
 
         val result = ArrayList<String>(rawWords.size * 2)
@@ -514,52 +559,54 @@ class SmsMlClassifier(private val context: Context? = null) {
         }
     }
 
-    private fun loadFromDisk() {
+    private fun loadFromDiskLocked() {
         val file = modelFile() ?: return
         if (!file.exists()) return
-        synchronized(lock) {
-            runCatching {
-                val root = JSONObject(file.readText())
-                trainedExamplesCount = root.optInt("trainedExamples", 0)
-                lastTrainedAtMillis = root.optLong("lastTrainedAt", 0L)
+        runCatching {
+            val root = JSONObject(file.readText())
+            trainedExamplesCount = root.optInt("trainedExamples", 0)
+            lastTrainedAtMillis = root.optLong("lastTrainedAt", 0L)
 
-                val tokensObj = root.optJSONObject("tokenCounts")
-                if (tokensObj != null) {
-                    for (cat in SmsCategory.entries) {
-                        val catObj = tokensObj.optJSONObject(cat.name) ?: continue
-                        val catMap = tokenCounts.getOrPut(cat) { mutableMapOf() }
-                        var total = 0.0
-                        val keys = catObj.keys()
-                        while (keys.hasNext()) {
-                            val tok = keys.next()
-                            val v = catObj.optDouble(tok, 0.0)
-                            if (v > 0.0) {
-                                catMap[tok] = v
-                                total += v
-                            }
+            val tokensObj = root.optJSONObject("tokenCounts")
+            if (tokensObj != null) {
+                for (cat in SmsCategory.entries) {
+                    val catObj = tokensObj.optJSONObject(cat.name) ?: continue
+                    val catMap = tokenCounts.getOrPut(cat) { mutableMapOf() }
+                    var total = 0.0
+                    val keys = catObj.keys()
+                    while (keys.hasNext()) {
+                        val tok = keys.next()
+                        val v = catObj.optDouble(tok, 0.0)
+                        if (v > 0.0) {
+                            catMap[tok] = v
+                            total += v
                         }
-                        classTokenTotals[cat] = total
                     }
+                    classTokenTotals[cat] = total
                 }
+            }
 
-                val sendersObj = root.optJSONObject("senderWeights")
-                if (sendersObj != null) {
-                    val addrs = sendersObj.keys()
-                    while (addrs.hasNext()) {
-                        val addr = addrs.next()
-                        val sObj = sendersObj.optJSONObject(addr) ?: continue
-                        val sMap = senderHistoryWeights.getOrPut(addr) { mutableMapOf() }
-                        for (cat in SmsCategory.entries) {
-                            val v = sObj.optDouble(cat.name, 0.0)
-                            if (v > 0.0) sMap[cat] = v
-                        }
+            val sendersObj = root.optJSONObject("senderWeights")
+            if (sendersObj != null) {
+                val addrs = sendersObj.keys()
+                while (addrs.hasNext()) {
+                    val addr = addrs.next()
+                    val sObj = sendersObj.optJSONObject(addr) ?: continue
+                    val sMap = senderHistoryWeights.getOrPut(addr) { mutableMapOf() }
+                    for (cat in SmsCategory.entries) {
+                        val v = sObj.optDouble(cat.name, 0.0)
+                        if (v > 0.0) sMap[cat] = v
                     }
                 }
             }
+            recomputeVocabSizeLocked()
         }
     }
 
     companion object {
+        private val URL_TOKEN_REGEX = Regex("https?://\\S+")
+        private val NON_TOKEN_CHAR_REGEX = Regex("[^a-z0-9₹\$%]+")
+        private val WHITESPACE_REGEX = Regex("\\s+")
         private val URL_REGEX = Regex("(https?://|www\\.)", RegexOption.IGNORE_CASE)
         private val SHORT_LINK_REGEX = Regex("\\b(bit\\.ly|tinyurl\\.com|t\\.ly|rb\\.gy|cutt\\.ly|shorturl\\.at|wa\\.me|tiny\\.cc)/", RegexOption.IGNORE_CASE)
         private val CURRENCY_REGEX = Regex("(?:₹|Rs\\.?|INR|\\$|USD|€|£)\\s*[0-9]", RegexOption.IGNORE_CASE)

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -95,6 +96,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -148,11 +150,14 @@ fun SiftSmsRoot(
     val rules by viewModel.rules.collectAsState()
     val scheduledList by viewModel.scheduledMessages.collectAsState()
 
-    var activeTab by remember { mutableStateOf(BottomTab.INBOX) }
+    var activeTab by rememberSaveable { mutableStateOf(BottomTab.INBOX) }
     var openThreadAddress by remember(initialAddress) { mutableStateOf(initialAddress) }
-    var showSettingsScreen by remember { mutableStateOf(false) }
-    var showComposeScreen by remember { mutableStateOf(false) }
-    var inboxSearchQuery by remember { mutableStateOf("") }
+    var showSettingsScreen by rememberSaveable { mutableStateOf(false) }
+    var showComposeScreen by rememberSaveable { mutableStateOf(false) }
+    var inboxSearchQuery by rememberSaveable { mutableStateOf("") }
+    var inboxSelectedFilter by rememberSaveable { mutableStateOf("ALL") }
+    var inboxUnreadOnly by rememberSaveable { mutableStateOf(false) }
+    val inboxListState = rememberLazyListState()
     var selectedAddresses by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showBulkDeleteDialog by remember { mutableStateOf(false) }
 
@@ -162,16 +167,23 @@ fun SiftSmsRoot(
             .sumOf { it.unreadCount }
     }
 
-    val openThread = threads.firstOrNull {
-        it.normalizedAddress == openThreadAddress || it.rawAddress == openThreadAddress
+    val openThread = remember(threads, openThreadAddress) {
+        if (openThreadAddress == null) null
+        else threads.firstOrNull {
+            it.normalizedAddress == openThreadAddress || it.rawAddress == openThreadAddress
+        }
     }
 
     if (openThread != null) {
         BackHandler { openThreadAddress = null }
-        val threadMessages = messages
-            .filter { it.normalizedAddress == openThread.normalizedAddress }
-            .sortedBy { it.timestamp }
-        val threadScheduled = scheduledList.filter { it.address == openThread.rawAddress }
+        val threadMessages = remember(messages, openThread.normalizedAddress) {
+            messages
+                .filter { it.normalizedAddress == openThread.normalizedAddress }
+                .sortedBy { it.timestamp }
+        }
+        val threadScheduled = remember(scheduledList, openThread.rawAddress) {
+            scheduledList.filter { it.address == openThread.rawAddress }
+        }
 
         ConversationScreen(
             thread = openThread,
@@ -466,6 +478,11 @@ fun SiftSmsRoot(
                     allMessages = messages,
                     query = inboxSearchQuery,
                     onQueryChange = { inboxSearchQuery = it },
+                    selectedFilter = inboxSelectedFilter,
+                    onSelectFilter = { inboxSelectedFilter = it },
+                    unreadOnly = inboxUnreadOnly,
+                    onToggleUnreadOnly = { inboxUnreadOnly = !inboxUnreadOnly },
+                    listState = inboxListState,
                     isLoading = isLoading,
                     selectedAddresses = selectedAddresses,
                     onToggleSelect = { thread ->
@@ -490,17 +507,19 @@ fun SiftSmsRoot(
                     messages = messages,
                     onOpenAddress = { addr -> openThreadAddress = addr }
                 )
-                BottomTab.REMINDERS -> RemindersTab(
+                BottomTab.REMINDERS -> RemindersHubTab(
                     messages = messages,
                     onToggleComplete = { msg ->
                         viewModel.toggleReminderComplete(msg.id, msg.meta.reminderCompleted)
                     },
-                    onCopyRef = { ref -> viewModel.copyToClipboard(ref, ref) }
+                    onCopyRef = { ref -> viewModel.copyToClipboard(ref, ref) },
+                    onOpenAddress = { addr -> openThreadAddress = addr }
                 )
-                BottomTab.OFFERS -> OffersTab(
+                BottomTab.OFFERS -> OffersVaultTab(
                     messages = messages,
                     onCopyCode = { code -> viewModel.copyToClipboard(code, "Code $code") },
-                    onDismiss = { msg -> viewModel.dismissOffer(msg.id) }
+                    onDismiss = { msg -> viewModel.dismissOffer(msg.id) },
+                    onOpenAddress = { addr -> openThreadAddress = addr }
                 )
             }
         }
@@ -814,6 +833,11 @@ private fun InboxTab(
     allMessages: List<SmsRecord>,
     query: String,
     onQueryChange: (String) -> Unit,
+    selectedFilter: String,
+    onSelectFilter: (String) -> Unit,
+    unreadOnly: Boolean,
+    onToggleUnreadOnly: () -> Unit,
+    listState: LazyListState,
     isLoading: Boolean,
     selectedAddresses: Set<String>,
     onToggleSelect: (SmsThreadSummary) -> Unit,
@@ -822,15 +846,15 @@ private fun InboxTab(
     onOpenThread: (SmsThreadSummary) -> Unit,
     onCopyOtp: (String) -> Unit
 ) {
-    var selectedFilter by remember { mutableStateOf("ALL") }
-    var unreadOnly by remember { mutableStateOf(false) }
-
-    val filters = listOf("ALL", "PERSONAL", "TRANSACTIONS", "PROMOTIONS", "STARRED", "ARCHIVED", "SPAM")
-    val messagesByThread = remember(allMessages) {
-        allMessages.groupBy { it.normalizedAddress }
-    }
+    val filters = remember { listOf("ALL", "PERSONAL", "TRANSACTIONS", "PROMOTIONS", "STARRED", "ARCHIVED", "SPAM") }
     val searchTerms = remember(query) {
-        query.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) emptyList()
+        else trimmed.split(SEARCH_SPLIT_REGEX).filter { it.isNotBlank() }
+    }
+    val hasSearch = searchTerms.isNotEmpty()
+    val messagesByThread = remember(allMessages, hasSearch) {
+        if (!hasSearch) emptyMap() else allMessages.groupBy { it.normalizedAddress }
     }
 
     val filtered = remember(threads, messagesByThread, selectedFilter, unreadOnly, searchTerms) {
@@ -908,7 +932,7 @@ private fun InboxTab(
                 modifier = Modifier
                     .height(38.dp)
                     .clip(RoundedCornerShape(19.dp))
-                    .clickable { unreadOnly = !unreadOnly }
+                    .clickable { onToggleUnreadOnly() }
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp),
@@ -942,7 +966,7 @@ private fun InboxTab(
                 val isSelected = selectedFilter == f
                 FilterChip(
                     selected = isSelected,
-                    onClick = { selectedFilter = f },
+                    onClick = { onSelectFilter(f) },
                     modifier = Modifier.height(31.dp),
                     shape = RoundedCornerShape(10.dp),
                     colors = FilterChipDefaults.filterChipColors(
@@ -989,6 +1013,7 @@ private fun InboxTab(
             }
         } else {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 84.dp)
             ) {
@@ -1001,6 +1026,9 @@ private fun InboxTab(
                     }
                     val avatarColor = remember(thread.displayName) {
                         pickSenderAvatarColor(thread.displayName)
+                    }
+                    val formattedTime = remember(item.displayTimestamp) {
+                        formatShortTime(item.displayTimestamp)
                     }
                     val highlightedSender = remember(thread.displayName, searchTerms, highlightBg, highlightFg) {
                         buildHighlightedText(thread.displayName, searchTerms, highlightBg, highlightFg)
@@ -1179,7 +1207,7 @@ private fun InboxTab(
                                             }
                                         }
                                         Text(
-                                            text = formatShortTime(item.displayTimestamp),
+                                            text = formattedTime,
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = if (thread.unreadCount > 0) FontWeight.SemiBold else FontWeight.Normal,
                                             color = if (thread.unreadCount > 0) MaterialTheme.colorScheme.primary
@@ -1303,7 +1331,9 @@ private fun ConversationScreen(
     val activeSubId = activeSims.getOrNull(selectedSimIndex)?.subscriptionId ?: -1
     val simLabel = activeSims.getOrNull(selectedSimIndex)?.let { "SIM ${it.slotIndex}" } ?: "SIM 1"
     val highlightTerms = remember(highlightQuery) {
-        highlightQuery.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        val trimmed = highlightQuery.trim()
+        if (trimmed.isEmpty()) emptyList()
+        else trimmed.split(SEARCH_SPLIT_REGEX).filter { it.isNotBlank() }
     }
     val incomingHighlightBg = MaterialTheme.colorScheme.primaryContainer
     val incomingHighlightFg = MaterialTheme.colorScheme.onPrimaryContainer
@@ -1634,9 +1664,10 @@ private fun ConversationScreen(
                             }
                         }
 
+                        val msgTime = remember(msg.timestamp) { formatShortTime(msg.timestamp) }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = formatShortTime(msg.timestamp),
+                                text = msgTime,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1727,101 +1758,6 @@ private fun ConversationScreen(
                         }
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send SMS")
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RemindersTab(
-    messages: List<SmsRecord>,
-    onToggleComplete: (SmsRecord) -> Unit,
-    onCopyRef: (String) -> Unit
-) {
-    val reminders = remember(messages) { messages.filter { it.meta.reminderType != null } }
-
-    LazyColumn(
-        contentPadding = PaddingValues(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        if (reminders.isEmpty()) {
-            item {
-                Text(
-                    text = "Bills, flights, trains, and package deliveries extracted from SMS will appear here.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        items(reminders, key = { it.id }) { msg ->
-            val m = msg.meta
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(m.reminderTitle ?: "Reminder", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(
-                        text = listOfNotNull(m.reminderDueDate, m.reminderRefCode).joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        m.reminderRefCode?.let { ref ->
-                            OutlinedButton(onClick = { onCopyRef(ref) }) { Text("Copy Ref") }
-                        }
-                        Button(onClick = { onToggleComplete(msg) }) {
-                            Text(if (m.reminderCompleted) "Completed" else "Mark Done")
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun OffersTab(
-    messages: List<SmsRecord>,
-    onCopyCode: (String) -> Unit,
-    onDismiss: (SmsRecord) -> Unit
-) {
-    val offers = remember(messages) {
-        messages.filter { it.meta.offerBrand != null && !it.meta.offerDismissed }
-    }
-
-    LazyColumn(
-        contentPadding = PaddingValues(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        if (offers.isEmpty()) {
-            item {
-                Text(
-                    text = "Coupon codes and brand deals detected from SMS will appear here.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        items(offers, key = { it.id }) { msg ->
-            val m = msg.meta
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "${m.offerBrand} · ${m.offerExpires ?: "Limited time"}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(m.offerDiscount ?: "Special Offer", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(msg.body, style = MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                        m.offerCode?.let { code ->
-                            Button(onClick = { onCopyCode(code) }) {
-                                Text("Copy $code", fontFamily = FontFamily.Monospace)
-                            }
-                        } ?: Spacer(Modifier.width(1.dp))
-                        IconButton(onClick = { onDismiss(msg) }) {
-                            Icon(Icons.Filled.Delete, contentDescription = "Dismiss offer")
-                        }
                     }
                 }
             }
@@ -2108,18 +2044,68 @@ private fun buildHighlightedText(
     }
 }
 
+private val SEARCH_SPLIT_REGEX = Regex("\\s+")
+
+private val SHORT_TIME_FORMATTER: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
+    SimpleDateFormat("MMM d, h:mm a", Locale.getDefault())
+}
+
+private val MONEY_INT_FORMATTER: ThreadLocal<NumberFormat> = ThreadLocal.withInitial {
+    NumberFormat.getNumberInstance(Locale.getDefault()).apply {
+        maximumFractionDigits = 0
+        minimumFractionDigits = 0
+    }
+}
+
+private val MONEY_DEC_FORMATTER: ThreadLocal<NumberFormat> = ThreadLocal.withInitial {
+    NumberFormat.getNumberInstance(Locale.getDefault()).apply {
+        maximumFractionDigits = 2
+        minimumFractionDigits = 0
+    }
+}
+
 internal fun senderInitials(name: String): String {
-    val clean = name.trim().replace(Regex("[^A-Za-z0-9 ]"), "")
-    val parts = clean.split(Regex("\\s+")).filter { it.isNotBlank() }
+    var firstWordFirst: Char? = null
+    var firstWordSecond: Char? = null
+    var secondWordFirst: Char? = null
+    var inWord = false
+    var wordCount = 0
+
+    for (ch in name) {
+        val isAlnum = (ch in 'A'..'Z') || (ch in 'a'..'z') || (ch in '0'..'9')
+        if (isAlnum) {
+            if (!inWord) {
+                inWord = true
+                wordCount++
+                if (wordCount == 1) {
+                    firstWordFirst = ch.uppercaseChar()
+                } else if (wordCount == 2) {
+                    secondWordFirst = ch.uppercaseChar()
+                    break
+                }
+            } else if (wordCount == 1 && firstWordSecond == null) {
+                firstWordSecond = ch.uppercaseChar()
+            }
+        } else if (ch.isWhitespace()) {
+            inWord = false
+        }
+    }
+
     return when {
-        parts.size >= 2 -> "${parts[0].first()}${parts[1].first()}".uppercase()
-        parts.size == 1 && parts[0].length >= 2 -> parts[0].take(2).uppercase()
-        parts.size == 1 -> parts[0].uppercase()
+        firstWordFirst != null && secondWordFirst != null -> "$firstWordFirst$secondWordFirst"
+        firstWordFirst != null && firstWordSecond != null -> "$firstWordFirst$firstWordSecond"
+        firstWordFirst != null -> "$firstWordFirst"
         else -> "#"
     }
 }
 
 internal fun formatShortTime(timestamp: Long): String {
-    val sdf = SimpleDateFormat("MMM d, h:mm a", Locale.getDefault())
+    val sdf = SHORT_TIME_FORMATTER.get() ?: SimpleDateFormat("MMM d, h:mm a", Locale.getDefault())
     return sdf.format(Date(timestamp))
+}
+
+internal fun formatMoneyFast(amount: Double): String {
+    val isWhole = amount % 1.0 == 0.0
+    val nf = if (isWhole) MONEY_INT_FORMATTER.get() else MONEY_DEC_FORMATTER.get()
+    return (nf ?: NumberFormat.getNumberInstance(Locale.getDefault())).format(amount)
 }

@@ -8,8 +8,14 @@ import com.siftsms.app.engine.SmsMlClassifier
 import com.siftsms.app.telephony.SmsNotificationManager
 import com.siftsms.app.workers.AutoCleanupWorker
 import com.siftsms.app.workers.MlClassificationWorker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class SiftSmsApplication : Application() {
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     lateinit var database: SiftDatabase
         private set
@@ -31,7 +37,13 @@ class SiftSmsApplication : Application() {
         cleanupPreferences = CleanupPreferences(this)
 
         SmsNotificationManager.createNotificationChannels(this)
-        AutoCleanupWorker.scheduleDaily(this)
-        MlClassificationWorker.schedulePeriodic(this)
+
+        // Defer disk I/O (ML weights) and WorkManager SQLite scheduling off the main thread
+        // so cold app launch reaches first frame immediately.
+        appScope.launch {
+            mlClassifier.ensureLoaded()
+            AutoCleanupWorker.scheduleDaily(this@SiftSmsApplication)
+            MlClassificationWorker.schedulePeriodic(this@SiftSmsApplication)
+        }
     }
 }

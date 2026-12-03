@@ -121,7 +121,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        viewModel.refreshState()
+        viewModel.refreshIfNeeded()
     }
 
     override fun onNewIntent(intent: Intent) {

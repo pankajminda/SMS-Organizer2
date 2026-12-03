@@ -239,7 +239,7 @@ export default function App() {
       const lastIncoming = [...sorted].reverse().find((m) => m.direction === 'incoming');
       const category: SmsCategory = meta.blocked
         ? 'spam'
-        : meta.categoryOverride || (lastIncoming ? lastIncoming.detectedCategory : 'personal');
+        : meta.categoryOverride || (lastIncoming ? lastIncoming.detectedCategory : lastMessage.detectedCategory);
 
       const unreadCount = sorted.filter((m) => m.direction === 'incoming' && !m.read).length;
       const hasStarred = sorted.some((m) => m.starred);
