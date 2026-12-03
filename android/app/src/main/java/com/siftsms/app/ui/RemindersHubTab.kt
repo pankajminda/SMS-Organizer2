@@ -19,14 +19,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Event
-import androidx.compose.material.icons.filled.Flight
-import androidx.compose.material.icons.filled.LocalShipping
-import androidx.compose.material.icons.filled.NotificationsNone
-import androidx.compose.material.icons.filled.Train
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.Flight
+import androidx.compose.material.icons.outlined.LocalShipping
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.Train
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -67,7 +67,6 @@ private enum class ReminderFilterTab(val label: String) {
 }
 
 private data class ReminderMetrics(
-    val pendingBillsTotal: Double = 0.0,
     val activeTravelAndDeliveries: Int = 0,
     val completedCount: Int = 0,
     val upcomingCount: Int = 0,
@@ -124,7 +123,6 @@ fun RemindersHubTab(
     }
 
     val metrics = remember(allReminders) {
-        var billsTotal = 0.0
         var travelAndDeliv = 0
         var completed = 0
         var upcoming = 0
@@ -138,10 +136,7 @@ fun RemindersHubTab(
             } else {
                 upcoming++
                 when (m.reminderType) {
-                    ReminderType.BILL -> {
-                        bills++
-                        billsTotal += m.reminderAmount ?: 0.0
-                    }
+                    ReminderType.BILL -> bills++
                     ReminderType.FLIGHT, ReminderType.TRAIN -> {
                         travel++
                         travelAndDeliv++
@@ -155,7 +150,6 @@ fun RemindersHubTab(
             }
         }
         ReminderMetrics(
-            pendingBillsTotal = billsTotal,
             activeTravelAndDeliveries = travelAndDeliv,
             completedCount = completed,
             upcomingCount = upcoming,
@@ -228,9 +222,9 @@ fun RemindersHubTab(
             ) {
                 ReminderStatCard(
                     label = "Bills Due",
-                    value = "$currency${formatMoneyFast(metrics.pendingBillsTotal)}",
+                    value = "${metrics.billsCount}",
                     valueColor = Color(0xFFB45309),
-                    modifier = Modifier.weight(1.2f)
+                    modifier = Modifier.weight(1f)
                 )
                 ReminderStatCard(
                     label = "Travel & Pkg",
@@ -242,7 +236,7 @@ fun RemindersHubTab(
                     label = "Done",
                     value = "${metrics.completedCount}",
                     valueColor = Color(0xFF059669),
-                    modifier = Modifier.weight(0.85f)
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
@@ -310,7 +304,7 @@ fun RemindersHubTab(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = Icons.Filled.CheckCircle,
+                                    imageVector = Icons.Outlined.CheckCircle,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(24.dp)
@@ -492,28 +486,32 @@ private fun SmartReminderCard(
                 }
 
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val hasBillAmount = type == ReminderType.BILL && m.reminderAmount != null && m.reminderAmount > 0.0
                     Text(
-                        text = if (type == ReminderType.BILL && m.reminderAmount != null && m.reminderAmount > 0.0) {
-                            "${m.txnCurrency ?: defaultCurrency}${formatMoneyFast(m.reminderAmount)}"
+                        text = if (hasBillAmount) {
+                            "${m.txnCurrency ?: defaultCurrency}${formatMoneyFast(m.reminderAmount!!)}"
                         } else {
                             dueLabel
                         },
                         fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontFamily = if (hasBillAmount) FontFamily.Monospace else FontFamily.Default,
+                        fontWeight = if (hasBillAmount) FontWeight.Medium else FontWeight.Normal,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1
+                        maxLines = 1,
+                        softWrap = false
                     )
                     val rightSub = when {
-                        type == ReminderType.BILL && m.reminderAmount != null && m.reminderAmount > 0.0 ->
-                            countdown?.let { "$dueLabel · $it" } ?: dueLabel
+                        hasBillAmount -> countdown?.let { "$dueLabel · $it" } ?: dueLabel
                         countdown != null -> countdown
                         else -> formatShortTime(msg.timestamp)
                     }
                     Text(
                         text = rightSub,
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Normal,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -548,7 +546,7 @@ private fun SmartReminderCard(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Icon(
-                                imageVector = Icons.Filled.ContentCopy,
+                                imageVector = Icons.Outlined.ContentCopy,
                                 contentDescription = "Copy PNR",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(13.dp)
@@ -600,7 +598,7 @@ private fun SmartReminderCard(
                     ) {
                         if (completed) {
                             Icon(
-                                imageVector = Icons.Filled.Check,
+                                imageVector = Icons.Outlined.Check,
                                 contentDescription = null,
                                 tint = doneGreen,
                                 modifier = Modifier.size(14.dp)
@@ -609,9 +607,10 @@ private fun SmartReminderCard(
                         Text(
                             text = ctaLabel,
                             fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Medium,
                             color = if (completed) doneGreen else MaterialTheme.colorScheme.primary,
-                            maxLines = 1
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -629,34 +628,34 @@ private data class ReminderVisualStyle(
 private fun reminderVisualStyle(type: ReminderType, completed: Boolean): ReminderVisualStyle {
     if (completed) {
         return ReminderVisualStyle(
-            icon = Icons.Filled.CheckCircle,
+            icon = Icons.Outlined.CheckCircle,
             accentColor = Color(0xFF059669),
             tintBg = Color(0xFF059669).copy(alpha = 0.13f)
         )
     }
     return when (type) {
         ReminderType.FLIGHT -> ReminderVisualStyle(
-            icon = Icons.Filled.Flight,
+            icon = Icons.Outlined.Flight,
             accentColor = Color(0xFF2563EB),
             tintBg = Color(0xFF2563EB).copy(alpha = 0.12f)
         )
         ReminderType.TRAIN -> ReminderVisualStyle(
-            icon = Icons.Filled.Train,
+            icon = Icons.Outlined.Train,
             accentColor = Color(0xFF4338CA),
             tintBg = Color(0xFF4338CA).copy(alpha = 0.12f)
         )
         ReminderType.DELIVERY -> ReminderVisualStyle(
-            icon = Icons.Filled.LocalShipping,
+            icon = Icons.Outlined.LocalShipping,
             accentColor = Color(0xFF0284C7),
             tintBg = Color(0xFF0284C7).copy(alpha = 0.12f)
         )
         ReminderType.BILL -> ReminderVisualStyle(
-            icon = Icons.Filled.NotificationsNone,
+            icon = Icons.Outlined.NotificationsNone,
             accentColor = Color(0xFFD97706),
             tintBg = Color(0xFFD97706).copy(alpha = 0.13f)
         )
         ReminderType.APPOINTMENT -> ReminderVisualStyle(
-            icon = Icons.Filled.Event,
+            icon = Icons.Outlined.Event,
             accentColor = Color(0xFF0F766E),
             tintBg = Color(0xFF0F766E).copy(alpha = 0.12f)
         )

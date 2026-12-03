@@ -73,10 +73,8 @@ export const RemindersHub: React.FC<RemindersHubProps> = ({
     });
   }, [allReminders, tab]);
 
-  const pendingBillsTotal = useMemo(() => {
-    return allReminders
-      .filter((r) => !r.completed && r.type === 'bill' && r.amount)
-      .reduce((acc, r) => acc + (r.amount || 0), 0);
+  const pendingBillsCount = useMemo(() => {
+    return allReminders.filter((r) => !r.completed && r.type === 'bill').length;
   }, [allReminders]);
 
   const handleCreate = (e: React.FormEvent) => {
@@ -140,9 +138,9 @@ export const RemindersHub: React.FC<RemindersHubProps> = ({
         {/* Summary Strip */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="p-4 rounded-2xl bg-white dark:bg-[#111922] border border-slate-200 dark:border-slate-800">
-            <div className="text-xs text-slate-500 dark:text-slate-400">Pending bills due</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">Bills due</div>
             <div className="font-mono text-2xl font-bold text-slate-950 dark:text-white tabular-nums mt-1">
-              {formatCurrency(pendingBillsTotal, '₹')}
+              {pendingBillsCount}
             </div>
           </div>
           <div className="p-4 rounded-2xl bg-white dark:bg-[#111922] border border-slate-200 dark:border-slate-800">

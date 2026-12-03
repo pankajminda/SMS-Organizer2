@@ -31,17 +31,22 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.siftsms.app.engine.DetectedSpanKind
+import com.siftsms.app.engine.LinkSafetyAnalyzer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.NumberFormat
@@ -51,7 +56,7 @@ import java.util.Locale
 
 internal val SEARCH_SPLIT_REGEX = Regex("\\s+")
 
-private val CONTACT_PHOTO_CACHE = LruCache<String, ImageBitmap>(96)
+private val CONTACT_PHOTO_CACHE by lazy { LruCache<String, ImageBitmap>(96) }
 
 private val SHORT_TIME_FORMATTER: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
     SimpleDateFormat("MMM d, h:mm a", Locale.getDefault())
@@ -273,6 +278,98 @@ internal fun buildHighlightedText(
                 start = range.first,
                 end = range.last + 1
             )
+        }
+    }
+}
+
+internal fun buildInteractiveMessageText(
+    text: String,
+    terms: List<String>,
+    highlightBg: Color,
+    highlightFg: Color,
+    linkColor: Color,
+    suspiciousLinkColor: Color,
+    unsafeRawUrls: Set<String>,
+    onUrlClick: (String) -> Unit,
+    onPhoneClick: (String) -> Unit
+): AnnotatedString {
+    if (text.isEmpty()) return AnnotatedString("")
+    val interactiveSpans = LinkSafetyAnalyzer.extractInteractiveSpans(text)
+    if (interactiveSpans.isEmpty()) {
+        return buildHighlightedText(text, terms, highlightBg, highlightFg)
+    }
+
+    val highlightRanges = mutableListOf<IntRange>()
+    for (term in terms) {
+        if (term.isBlank()) continue
+        var startIndex = 0
+        while (startIndex < text.length) {
+            val found = text.indexOf(term, startIndex = startIndex, ignoreCase = true)
+            if (found < 0) break
+            highlightRanges.add(found until (found + term.length))
+            startIndex = found + term.length
+        }
+    }
+    val mergedHighlights = mutableListOf<IntRange>()
+    for (r in highlightRanges.sortedBy { it.first }) {
+        if (mergedHighlights.isEmpty() || r.first > mergedHighlights.last().last + 1) {
+            mergedHighlights.add(r)
+        } else {
+            val prev = mergedHighlights.removeAt(mergedHighlights.lastIndex)
+            mergedHighlights.add(prev.first..maxOf(prev.last, r.last))
+        }
+    }
+
+    return buildAnnotatedString {
+        append(text)
+        for (range in mergedHighlights) {
+            addStyle(
+                style = SpanStyle(
+                    background = highlightBg,
+                    color = highlightFg,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                start = range.first,
+                end = range.last + 1
+            )
+        }
+        for (span in interactiveSpans) {
+            when (span.kind) {
+                DetectedSpanKind.URL -> {
+                    val isUnsafe = span.displayText in unsafeRawUrls || span.normalizedTarget in unsafeRawUrls
+                    addLink(
+                        clickable = LinkAnnotation.Clickable(
+                            tag = "URL",
+                            styles = TextLinkStyles(
+                                style = SpanStyle(
+                                    color = if (isUnsafe) suspiciousLinkColor else linkColor,
+                                    textDecoration = TextDecoration.Underline,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            ),
+                            linkInteractionListener = { _ -> onUrlClick(span.displayText) }
+                        ),
+                        start = span.start,
+                        end = span.end
+                    )
+                }
+                DetectedSpanKind.PHONE -> {
+                    addLink(
+                        clickable = LinkAnnotation.Clickable(
+                            tag = "PHONE",
+                            styles = TextLinkStyles(
+                                style = SpanStyle(
+                                    color = linkColor,
+                                    textDecoration = TextDecoration.Underline
+                                )
+                            ),
+                            linkInteractionListener = { _ -> onPhoneClick(span.normalizedTarget) }
+                        ),
+                        start = span.start,
+                        end = span.end
+                    )
+                }
+            }
         }
     }
 }

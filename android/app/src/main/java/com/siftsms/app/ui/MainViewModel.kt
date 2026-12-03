@@ -1,8 +1,12 @@
 package com.siftsms.app.ui
 
 import android.app.Application
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.Handler
@@ -14,6 +18,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.work.WorkManager
 import com.siftsms.app.SiftSmsApplication
 import com.siftsms.app.backup.SmsBackupManager
+import com.siftsms.app.data.BatterySaverPolicy
+import com.siftsms.app.data.BatteryStatus
 import com.siftsms.app.data.CleanupConfig
 import com.siftsms.app.data.ContactEntry
 import com.siftsms.app.data.CustomRuleEntity
@@ -25,7 +31,10 @@ import com.siftsms.app.data.ThreadMetaEntity
 import com.siftsms.app.telephony.ActiveSimInfo
 import com.siftsms.app.telephony.DefaultSmsRoleHelper
 import com.siftsms.app.telephony.SmsSenderManager
+import com.siftsms.app.workers.AutoBackupWorker
+import com.siftsms.app.workers.AutoCleanupWorker
 import com.siftsms.app.workers.MlClassificationWorker
+import com.siftsms.app.workers.ProactiveReminderWorker
 import com.siftsms.app.workers.ScheduledSmsWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -67,19 +76,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _contacts = MutableStateFlow<List<ContactEntry>>(emptyList())
     val contacts: StateFlow<List<ContactEntry>> = _contacts
 
+    private val _batteryStatus = MutableStateFlow(BatterySaverPolicy.readBatteryStatus(application))
+    val batteryStatus: StateFlow<BatteryStatus> = _batteryStatus
+
     private var refreshJob: Job? = null
     private var observerDebounceJob: Job? = null
     private var lastSyncedAtMillis: Long = 0L
     private var suppressObserverUntilMillis: Long = 0L
+    private var lastAppliedLowPowerSchedule: Boolean? = null
+
+    private fun isBatteryThrottlingActive(): Boolean {
+        return cleanupConfig.value.batterySaverMode && _batteryStatus.value.isLowBattery
+    }
 
     private val smsObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
             // Skip redundant full reload immediately after our own optimistic write (mark read/delete)
             if (System.currentTimeMillis() < suppressObserverUntilMillis) return
             observerDebounceJob?.cancel()
+            val debounceMs = if (isBatteryThrottlingActive()) {
+                BatterySaverPolicy.LOW_BATTERY_OBSERVER_DEBOUNCE_MS
+            } else {
+                BatterySaverPolicy.NORMAL_OBSERVER_DEBOUNCE_MS
+            }
             observerDebounceJob = viewModelScope.launch {
-                delay(350L)
+                delay(debounceMs)
                 refreshState()
+            }
+        }
+    }
+
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != Intent.ACTION_BATTERY_CHANGED) return
+            val updated = BatterySaverPolicy.parseBatteryIntent(intent)
+            _batteryStatus.value = updated
+            val shouldThrottle = cleanupConfig.value.batterySaverMode && updated.isLowBattery
+            if (lastAppliedLowPowerSchedule != shouldThrottle) {
+                lastAppliedLowPowerSchedule = shouldThrottle
+                viewModelScope.launch(Dispatchers.IO) {
+                    BatterySaverPolicy.syncBackgroundSchedules(app, cleanupConfig.value.batterySaverMode)
+                }
             }
         }
     }
@@ -94,11 +131,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } catch (_: Exception) {
             // Safe ignore if provider unavailable
         }
+        runCatching {
+            app.registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        }
     }
 
     override fun onCleared() {
         super.onCleared()
         runCatching { app.contentResolver.unregisterContentObserver(smsObserver) }
+        runCatching { app.unregisterReceiver(batteryReceiver) }
     }
 
     val cleanupConfig: StateFlow<CleanupConfig> = prefs.configFlow.stateIn(
@@ -150,7 +191,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     muted = meta?.muted == true,
                     blocked = meta?.blocked == true,
                     latestOtpCode = latest.meta.otpCode,
-                    photoUri = repo.resolveContactPhotoUri(latest.address)
+                    photoUri = repo.resolveContactPhotoUri(latest.address),
+                    draftText = meta?.draftText.orEmpty(),
+                    preferredSimId = meta?.preferredSimId ?: -1
                 )
             }
             .sortedWith(
@@ -168,7 +211,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val nowDefault = DefaultSmsRoleHelper.isDefaultSmsApp(app)
         val nowHasRead = repo.hasReadSmsPermission()
         val roleChanged = nowDefault != _isDefaultSms.value || nowHasRead != _hasReadSmsPermission.value
-        val stale = (System.currentTimeMillis() - lastSyncedAtMillis) > 120_000L
+        val staleThresholdMs = if (isBatteryThrottlingActive()) {
+            BatterySaverPolicy.LOW_BATTERY_STALE_SYNC_MS
+        } else {
+            BatterySaverPolicy.NORMAL_STALE_SYNC_MS
+        }
+        val stale = (System.currentTimeMillis() - lastSyncedAtMillis) > staleThresholdMs
 
         _isDefaultSms.value = nowDefault
         _hasReadSmsPermission.value = nowHasRead
@@ -204,6 +252,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (_contacts.value.isEmpty()) {
                 _contacts.value = repo.getContacts()
             }
+            purgeExpiredOtpsIfEnabled(showFeedback = false)
             _isLoading.value = false
         }
     }
@@ -253,7 +302,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteMessage(smsId: Long) {
         viewModelScope.launch {
             if (!DefaultSmsRoleHelper.isDefaultSmsApp(app)) {
-                Toast.makeText(app, "Set SMS Organizer2 as Default SMS App to delete SMS", Toast.LENGTH_SHORT).show()
+                Toast.makeText(app, "Set OpenSMS Organizer as Default SMS App to delete SMS", Toast.LENGTH_SHORT).show()
                 return@launch
             }
             _messages.value = _messages.value.filterNot { it.id == smsId }
@@ -271,7 +320,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (targetThreads.isEmpty()) return
         viewModelScope.launch {
             if (!DefaultSmsRoleHelper.isDefaultSmsApp(app)) {
-                Toast.makeText(app, "Set SMS Organizer2 as Default SMS App to delete SMS", Toast.LENGTH_SHORT).show()
+                Toast.makeText(app, "Set OpenSMS Organizer as Default SMS App to delete SMS", Toast.LENGTH_SHORT).show()
                 return@launch
             }
             val normSet = targetThreads.map { it.normalizedAddress }.toSet()
@@ -312,7 +361,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         pinned = thread.pinned,
                         archived = archived,
                         muted = thread.muted,
-                        blocked = thread.blocked
+                        blocked = thread.blocked,
+                        draftText = thread.draftText,
+                        preferredSimId = thread.preferredSimId
                     )
                 )
             }
@@ -337,7 +388,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         pinned = thread.pinned,
                         archived = thread.archived,
                         muted = thread.muted,
-                        blocked = category == SmsCategory.SPAM
+                        blocked = category == SmsCategory.SPAM,
+                        draftText = thread.draftText,
+                        preferredSimId = thread.preferredSimId
                     )
                 )
                 val sampleBodies = _messages.value
@@ -354,10 +407,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun saveThreadDraft(thread: SmsThreadSummary, draftText: String) {
+        viewModelScope.launch {
+            repo.saveThreadDraft(
+                normalizedAddress = thread.normalizedAddress,
+                rawAddress = thread.rawAddress,
+                displayName = thread.displayName,
+                draftText = draftText
+            )
+        }
+    }
+
+    fun saveThreadPreferredSim(thread: SmsThreadSummary, subscriptionId: Int) {
+        viewModelScope.launch {
+            repo.saveThreadPreferredSim(
+                normalizedAddress = thread.normalizedAddress,
+                rawAddress = thread.rawAddress,
+                displayName = thread.displayName,
+                preferredSimId = subscriptionId
+            )
+        }
+    }
+
     fun sendSms(address: String, body: String, subscriptionId: Int = -1) {
         viewModelScope.launch {
+            val norm = com.siftsms.app.engine.SmsIntelligenceEngine.normalizeAddress(address)
             SmsSenderManager.sendSms(app, address, body, subscriptionId)
+            repo.saveThreadDraft(norm, address, address, "")
+            if (subscriptionId != -1) {
+                repo.saveThreadPreferredSim(norm, address, address, subscriptionId)
+            }
             MlClassificationWorker.enqueueNow(app)
+            refreshState()
+        }
+    }
+
+    fun retryFailedSms(msg: SmsRecord) {
+        viewModelScope.launch {
+            if (DefaultSmsRoleHelper.isDefaultSmsApp(app)) {
+                _messages.value = _messages.value.filterNot { it.id == msg.id }
+                suppressObserverUntilMillis = System.currentTimeMillis() + 600L
+                repo.deleteSmsByIds(listOf(msg.id))
+            }
+            SmsSenderManager.sendSms(app, msg.address, msg.body, msg.subscriptionId)
+            Toast.makeText(app, "Retrying message…", Toast.LENGTH_SHORT).show()
             refreshState()
         }
     }
@@ -385,6 +478,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     workId = workId
                 )
             )
+            val norm = com.siftsms.app.engine.SmsIntelligenceEngine.normalizeAddress(address)
+            repo.saveThreadDraft(norm, address, address, "")
+            if (subscriptionId != -1) {
+                repo.saveThreadPreferredSim(norm, address, address, subscriptionId)
+            }
             Toast.makeText(app, "Scheduled SMS for $delayMinutes min from now", Toast.LENGTH_SHORT).show()
         }
     }
@@ -452,7 +550,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     pinned = pinned,
                     archived = archived,
                     muted = muted,
-                    blocked = blocked
+                    blocked = blocked,
+                    draftText = thread.draftText,
+                    preferredSimId = thread.preferredSimId
                 )
             )
             // Online ML feedback: train model immediately from user correction / block
@@ -495,19 +595,120 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setAutoDeleteOtpAfter24h(enabled: Boolean) {
+        viewModelScope.launch {
+            prefs.updateAutoDeleteOtpAfter24h(enabled)
+            if (enabled) {
+                AutoCleanupWorker.scheduleDaily(app)
+                if (!DefaultSmsRoleHelper.isDefaultSmsApp(app)) {
+                    Toast.makeText(
+                        app,
+                        "Enabled · Set OpenSMS Organizer as Default SMS App for automatic cleanup",
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else {
+                    val deleted = purgeExpiredOtpsIfEnabled(showFeedback = false)
+                    val msg = if (deleted > 0) {
+                        "Auto-delete OTPs (24h) enabled · cleaned $deleted old OTP(s)"
+                    } else {
+                        "Auto-delete OTPs after 24 hours enabled"
+                    }
+                    Toast.makeText(app, msg, Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                Toast.makeText(app, "Auto-delete OTPs after 24 hours turned off", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun setBatterySaverMode(enabled: Boolean) {
+        viewModelScope.launch {
+            prefs.updateBatterySaverMode(enabled)
+            val status = BatterySaverPolicy.readBatteryStatus(app)
+            _batteryStatus.value = status
+            val throttling = enabled && status.isLowBattery
+            lastAppliedLowPowerSchedule = throttling
+            BatterySaverPolicy.syncBackgroundSchedules(app, enabled)
+            val msg = when {
+                enabled && status.isLowBattery ->
+                    "Battery-saving mode active (${status.levelPercent}%) · Promotions & Spam sync reduced"
+                enabled ->
+                    "Battery-saving mode enabled (activates below 20%)"
+                else ->
+                    "Battery-saving mode turned off"
+            }
+            Toast.makeText(app, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun setHideSensitiveOnLockScreen(enabled: Boolean) {
+        viewModelScope.launch {
+            prefs.updateHideSensitiveOnLockScreen(enabled)
+            Toast.makeText(
+                app,
+                if (enabled) "OTP & bank alerts hidden on lock screen" else "Lock-screen privacy turned off",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    fun setProactiveReminderAlerts(enabled: Boolean) {
+        viewModelScope.launch {
+            prefs.updateProactiveReminderAlerts(enabled)
+            ProactiveReminderWorker.schedule(app, enabled)
+            Toast.makeText(
+                app,
+                if (enabled) "Proactive bill & travel alerts enabled" else "Proactive reminder alerts turned off",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    private suspend fun purgeExpiredOtpsIfEnabled(showFeedback: Boolean): Int {
+        val cfg = prefs.getConfig()
+        if (!cfg.autoDeleteOtpAfter24h) return 0
+        if (!DefaultSmsRoleHelper.isDefaultSmsApp(app)) return 0
+
+        val now = System.currentTimeMillis()
+        val otp24hMs = TimeUnit.HOURS.toMillis(24)
+        val expiredOtpIds = _messages.value
+            .filter { msg ->
+                !msg.meta.starred &&
+                    msg.meta.otpCode != null &&
+                    (now - msg.timestamp) >= otp24hMs
+            }
+            .map { it.id }
+
+        if (expiredOtpIds.isEmpty()) return 0
+
+        val idSet = expiredOtpIds.toSet()
+        _messages.value = _messages.value.filterNot { it.id in idSet }
+        suppressObserverUntilMillis = System.currentTimeMillis() + 800L
+        val deleted = repo.deleteSmsByIds(expiredOtpIds)
+        if (showFeedback && deleted > 0) {
+            Toast.makeText(app, "Auto-deleted $deleted expired OTP(s)", Toast.LENGTH_SHORT).show()
+        }
+        return deleted
+    }
+
     fun runCleanupNow() {
         viewModelScope.launch {
             if (!DefaultSmsRoleHelper.isDefaultSmsApp(app)) {
-                Toast.makeText(app, "Set SMS Organizer2 as Default SMS App to delete SMS", Toast.LENGTH_SHORT).show()
+                Toast.makeText(app, "Set OpenSMS Organizer as Default SMS App to delete SMS", Toast.LENGTH_SHORT).show()
                 return@launch
             }
             val cfg = cleanupConfig.value
             val now = System.currentTimeMillis()
             val dayMs = TimeUnit.DAYS.toMillis(1)
+            val otpCutoffMs = when {
+                cfg.autoDeleteOtpAfter24h -> TimeUnit.HOURS.toMillis(24)
+                cfg.otpRetentionDays > 0 -> cfg.otpRetentionDays * dayMs
+                else -> Long.MAX_VALUE
+            }
             val targets = _messages.value.filter { msg ->
                 if (msg.meta.starred) return@filter false
                 val age = now - msg.timestamp
-                (cfg.otpRetentionDays > 0 && msg.meta.otpCode != null && age > cfg.otpRetentionDays * dayMs) ||
+                (otpCutoffMs != Long.MAX_VALUE && msg.meta.otpCode != null && age >= otpCutoffMs) ||
                     (cfg.promoRetentionDays > 0 && msg.meta.detectedCategory == SmsCategory.PROMOTIONS && age > cfg.promoRetentionDays * dayMs) ||
                     (cfg.spamRetentionDays > 0 && msg.meta.detectedCategory == SmsCategory.SPAM && age > cfg.spamRetentionDays * dayMs)
             }.map { it.id }
@@ -541,7 +742,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateAutoBackupFrequency(frequency: String) {
         viewModelScope.launch {
             prefs.updateAutoBackupFrequency(frequency)
-            Toast.makeText(app, "Auto backup set to $frequency", Toast.LENGTH_SHORT).show()
+            AutoBackupWorker.schedule(app, frequency)
+            val msg = if (frequency.equals("Off", ignoreCase = true)) {
+                "Automatic backups turned off"
+            } else {
+                "Auto backup scheduled ($frequency)"
+            }
+            Toast.makeText(app, msg, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -594,7 +801,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (!DefaultSmsRoleHelper.isDefaultSmsApp(app)) {
                 Toast.makeText(
                     app,
-                    "Set SMS Organizer2 as Default SMS App before restoring messages",
+                    "Set OpenSMS Organizer as Default SMS App before restoring messages",
                     Toast.LENGTH_LONG
                 ).show()
                 return@launch

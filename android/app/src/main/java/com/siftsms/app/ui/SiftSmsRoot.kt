@@ -93,6 +93,7 @@ fun SiftSmsRoot(
     val activeSims by viewModel.activeSims.collectAsState()
     val contacts by viewModel.contacts.collectAsState()
     val cleanupConfig by viewModel.cleanupConfig.collectAsState()
+    val batteryStatus by viewModel.batteryStatus.collectAsState()
     val rules by viewModel.rules.collectAsState()
     val scheduledList by viewModel.scheduledMessages.collectAsState()
 
@@ -103,6 +104,7 @@ fun SiftSmsRoot(
     var inboxSearchQuery by rememberSaveable { mutableStateOf("") }
     var inboxSelectedFilter by rememberSaveable { mutableStateOf("ALL") }
     var inboxUnreadOnly by rememberSaveable { mutableStateOf(false) }
+    var inboxQuickFilters by remember { mutableStateOf<Set<QuickSearchFilter>>(emptySet()) }
     val inboxListState = rememberLazyListState()
     var selectedAddresses by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showBulkDeleteDialog by remember { mutableStateOf(false) }
@@ -163,7 +165,10 @@ fun SiftSmsRoot(
                 openThreadAddress = null
             },
             onDeleteMessage = { msg -> viewModel.deleteMessage(msg.id) },
-            onChangeCategory = { cat -> viewModel.updateThreadMeta(openThread, categoryOverride = cat) }
+            onChangeCategory = { cat -> viewModel.updateThreadMeta(openThread, categoryOverride = cat) },
+            onRetryMessage = { msg -> viewModel.retryFailedSms(msg) },
+            onSaveDraft = { text -> viewModel.saveThreadDraft(openThread, text) },
+            onSelectPreferredSim = { subId -> viewModel.saveThreadPreferredSim(openThread, subId) }
         )
         return
     }
@@ -195,6 +200,12 @@ fun SiftSmsRoot(
             otpDays = cleanupConfig.otpRetentionDays,
             promoDays = cleanupConfig.promoRetentionDays,
             spamDays = cleanupConfig.spamRetentionDays,
+            autoDeleteOtpAfter24h = cleanupConfig.autoDeleteOtpAfter24h,
+            batterySaverMode = cleanupConfig.batterySaverMode,
+            batteryLevelPercent = batteryStatus.levelPercent,
+            isBatterySaverActive = cleanupConfig.batterySaverMode && batteryStatus.isLowBattery,
+            hideSensitiveOnLockScreen = cleanupConfig.hideSensitiveOnLockScreen,
+            proactiveReminderAlerts = cleanupConfig.proactiveReminderAlerts,
             lastBackupTimestamp = cleanupConfig.lastBackupTimestamp,
             lastBackupSizeKb = cleanupConfig.lastBackupSizeKb,
             lastBackupCount = cleanupConfig.lastBackupCount,
@@ -203,6 +214,10 @@ fun SiftSmsRoot(
             onBack = { showSettingsScreen = false },
             onRequestDefaultSms = onRequestDefaultSms,
             onUpdateCleanup = { o, p, s -> viewModel.updateCleanupConfig(o, p, s) },
+            onToggleAutoDeleteOtpAfter24h = { viewModel.setAutoDeleteOtpAfter24h(it) },
+            onToggleBatterySaverMode = { viewModel.setBatterySaverMode(it) },
+            onToggleHideSensitiveOnLockScreen = { viewModel.setHideSensitiveOnLockScreen(it) },
+            onToggleProactiveReminderAlerts = { viewModel.setProactiveReminderAlerts(it) },
             onUpdateAutoBackup = { freq -> viewModel.updateAutoBackupFrequency(freq) },
             onRunCleanupNow = { viewModel.runCleanupNow() },
             onRetrainMl = { viewModel.retrainMlClassifierNow() },
@@ -451,6 +466,14 @@ fun SiftSmsRoot(
                     onSelectFilter = { inboxSelectedFilter = it },
                     unreadOnly = inboxUnreadOnly,
                     onToggleUnreadOnly = { inboxUnreadOnly = !inboxUnreadOnly },
+                    activeQuickFilters = inboxQuickFilters,
+                    onToggleQuickFilter = { qf ->
+                        inboxQuickFilters = if (qf in inboxQuickFilters) {
+                            inboxQuickFilters - qf
+                        } else {
+                            inboxQuickFilters + qf
+                        }
+                    },
                     listState = inboxListState,
                     isLoading = isLoading,
                     selectedAddresses = selectedAddresses,
@@ -517,7 +540,7 @@ private fun CompactAppHeader(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "SMS Organizer2",
+                    text = "OpenSMS Organizer",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -678,7 +701,7 @@ private fun DefaultSmsBanner(onRequestDefaultSms: () -> Unit) {
         ) {
             Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                 Text(
-                    text = "Set SMS Organizer2 as Default SMS App",
+                    text = "Set OpenSMS Organizer as Default SMS App",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold
                 )

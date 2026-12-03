@@ -46,7 +46,7 @@ export default function App() {
         <div className="space-y-6">
           <div className="px-2.5 flex items-center justify-between">
             <span className="font-display text-lg font-medium tracking-tight text-[#1F1F1F] dark:text-[#E3E3E3] whitespace-nowrap">
-              SMS Organizer2
+              OpenSMS Organizer
             </span>
           </div>
 
@@ -121,6 +121,9 @@ export default function App() {
                 onFilterChange={store.setActiveFilter}
                 searchQuery={store.searchQuery}
                 onSearchChange={store.setSearchQuery}
+                quickFilters={store.quickFilters}
+                onToggleQuickFilter={store.toggleQuickFilter}
+                onClearQuickFilters={store.clearQuickFilters}
                 unreadOnly={store.unreadOnly}
                 onToggleUnreadOnly={() => store.setUnreadOnly((v) => !v)}
                 selectedThreadId={store.selectedThreadId}
@@ -152,6 +155,9 @@ export default function App() {
                 settings={store.settings}
                 onBack={() => store.setSelectedThreadId(null)}
                 onSendMessage={store.handleSendMessage}
+                onSaveDraft={store.handleSaveDraft}
+                onSavePreferredSim={store.handleSavePreferredSim}
+                onRetryFailedMessage={store.handleRetryFailedMessage}
                 onSendScheduledNow={store.handleSendScheduledNow}
                 onCancelScheduled={store.handleCancelScheduled}
                 onToggleStarMessage={store.handleToggleStarMessage}
@@ -218,6 +224,8 @@ export default function App() {
             onResetDemoData={store.handleResetDemoData}
             darkMode={store.darkMode}
             onToggleDarkMode={() => store.setDarkMode((d) => !d)}
+            batteryLevelPercent={store.batteryStatus.levelPercent}
+            isBatterySaverActive={store.isBatterySaverActive}
           />
         )}
       </main>

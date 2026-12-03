@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowDownLeft,
-  ArrowUpRight,
   Building2,
   ChevronRight,
   CreditCard,
@@ -67,9 +66,8 @@ export const FinancePassbook: React.FC<FinancePassbookProps> = ({ messages, onOp
     return Array.from(map.values());
   }, [txnMessages]);
 
-  const { totalSpent, totalCredited, categoryTotals } = useMemo(() => {
+  const { totalSpent, categoryTotals } = useMemo(() => {
     let spent = 0;
-    let credited = 0;
     const catMap = new Map<ExpenseCategory, number>();
 
     for (const msg of txnMessages) {
@@ -80,13 +78,11 @@ export const FinancePassbook: React.FC<FinancePassbookProps> = ({ messages, onOp
       if (tx.type === 'debit') {
         spent += tx.amount;
         catMap.set(tx.expenseCategory, (catMap.get(tx.expenseCategory) || 0) + tx.amount);
-      } else {
-        credited += tx.amount;
       }
     }
 
     const sortedCats = Array.from(catMap.entries()).sort((a, b) => b[1] - a[1]);
-    return { totalSpent: spent, totalCredited: credited, categoryTotals: sortedCats };
+    return { totalSpent: spent, categoryTotals: sortedCats };
   }, [txnMessages, selectedAccountKey]);
 
   const filteredTransactions = useMemo(() => {
@@ -194,38 +190,10 @@ export const FinancePassbook: React.FC<FinancePassbookProps> = ({ messages, onOp
           )}
         </section>
 
-        {/* Cashflow Overview + Category Breakdown */}
+        {/* Category Breakdown + Transaction Ledger */}
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Monthly Totals + Category Bars */}
+          {/* Category Bars (tappable to filter exact transactions) */}
           <div className="lg:col-span-5 space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="p-4 rounded-2xl bg-white dark:bg-[#111922] border border-slate-200 dark:border-slate-800">
-                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                  <span>Total Spent</span>
-                  <ArrowUpRight className="w-4 h-4 text-rose-600 dark:text-rose-400" />
-                </div>
-                <div className="font-mono text-xl font-bold text-slate-950 dark:text-white tabular-nums mt-2">
-                  {formatCurrency(totalSpent, primaryCurrency)}
-                </div>
-                <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">
-                  Across tracked SMS
-                </div>
-              </div>
-
-              <div className="p-4 rounded-2xl bg-white dark:bg-[#111922] border border-slate-200 dark:border-slate-800">
-                <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                  <span>Total Credited</span>
-                  <ArrowDownLeft className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                </div>
-                <div className="font-mono text-xl font-bold text-emerald-700 dark:text-emerald-400 tabular-nums mt-2">
-                  {formatCurrency(totalCredited, primaryCurrency)}
-                </div>
-                <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">
-                  Income & refunds
-                </div>
-              </div>
-            </div>
-
             <div className="p-5 rounded-2xl bg-white dark:bg-[#111922] border border-slate-200 dark:border-slate-800 space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">

@@ -45,17 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.siftsms.app.data.SmsCategory
 import com.siftsms.app.data.SmsRecord
-import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.roundToInt
-
-private enum class PassbookPeriod(val label: String) {
-    THIS_MONTH("This Month"),
-    LAST_MONTH("Last Month"),
-    ALL_TIME("All Time")
-}
 
 private enum class FinanceFilter(val label: String) {
     ALL("All"),
@@ -84,30 +74,7 @@ fun FinancePassbookTab(
     messages: List<SmsRecord>,
     onOpenAddress: (String) -> Unit
 ) {
-    var selectedPeriod by remember { mutableStateOf(PassbookPeriod.THIS_MONTH) }
     var selectedFilter by remember { mutableStateOf(FinanceFilter.ALL) }
-
-    // Compute calendar bounds for This Month and Last Month
-    val periodBounds = remember {
-        val cal = Calendar.getInstance()
-        cal.set(Calendar.DAY_OF_MONTH, 1)
-        cal.set(Calendar.HOUR_OF_DAY, 0)
-        cal.set(Calendar.MINUTE, 0)
-        cal.set(Calendar.SECOND, 0)
-        cal.set(Calendar.MILLISECOND, 0)
-        val thisMonthStart = cal.timeInMillis
-        val thisMonthName = SimpleDateFormat("MMM yyyy", Locale.getDefault()).format(cal.time)
-
-        cal.add(Calendar.MONTH, -1)
-        val lastMonthStart = cal.timeInMillis
-        val lastMonthName = SimpleDateFormat("MMM yyyy", Locale.getDefault()).format(cal.time)
-
-        Triple(thisMonthStart, lastMonthStart, thisMonthName to lastMonthName)
-    }
-    val thisMonthStart = periodBounds.first
-    val lastMonthStart = periodBounds.second
-    val thisMonthName = periodBounds.third.first
-    val lastMonthName = periodBounds.third.second
 
     val allNonSpam = remember(messages) {
         messages.filter { it.meta.detectedCategory != SmsCategory.SPAM }
@@ -154,40 +121,12 @@ fun FinancePassbookTab(
         map.values.toList()
     }
 
-    val thisMonthTxns = remember(allTxns, thisMonthStart) {
-        allTxns.filter { it.timestamp >= thisMonthStart }
-    }
-    val lastMonthTxns = remember(allTxns, thisMonthStart, lastMonthStart) {
-        allTxns.filter { it.timestamp in lastMonthStart until thisMonthStart }
-    }
-
-    val periodTxns = remember(selectedPeriod, allTxns, thisMonthTxns, lastMonthTxns) {
-        when (selectedPeriod) {
-            PassbookPeriod.THIS_MONTH -> thisMonthTxns
-            PassbookPeriod.LAST_MONTH -> lastMonthTxns
-            PassbookPeriod.ALL_TIME -> allTxns
-        }
-    }
-
     val currency = allTxns.firstOrNull()?.meta?.txnCurrency
         ?: balanceCards.firstOrNull()?.currency
         ?: "₹"
 
-    val periodDebitTxns = remember(periodTxns, currency) {
-        periodTxns.filter { it.meta.txnType == "DEBIT" && (it.meta.txnCurrency ?: currency) == currency }
-    }
-    val periodCreditTxns = remember(periodTxns, currency) {
-        periodTxns.filter { it.meta.txnType == "CREDIT" && (it.meta.txnCurrency ?: currency) == currency }
-    }
-    val periodDebit = remember(periodDebitTxns) {
-        periodDebitTxns.sumOf { it.meta.txnAmount ?: 0.0 }
-    }
-    val periodCredit = remember(periodCreditTxns) {
-        periodCreditTxns.sumOf { it.meta.txnAmount ?: 0.0 }
-    }
-
-    val filteredTxns = remember(periodTxns, selectedFilter) {
-        periodTxns.filter { msg -> matchesFinanceFilter(msg, selectedFilter) }
+    val filteredTxns = remember(allTxns, selectedFilter) {
+        allTxns.filter { msg -> matchesFinanceFilter(msg, selectedFilter) }
     }
     val selectedCategoryTotal = remember(filteredTxns, selectedFilter, currency) {
         if (selectedFilter == FinanceFilter.ALL) 0.0
@@ -204,131 +143,7 @@ fun FinancePassbookTab(
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Month Period Selector (This Month / Last Month / All Time)
-        item(key = "period-selector") {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    PassbookPeriod.entries.forEach { period ->
-                        val active = selectedPeriod == period
-                        Surface(
-                            shape = RoundedCornerShape(9.dp),
-                            color = if (active) MaterialTheme.colorScheme.primary else Color.Transparent,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(34.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .clickable { selectedPeriod = period }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = period.label,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (active) MaterialTheme.colorScheme.onPrimary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. Period Summary Cards (SMS-detected debits & credits for selected period only)
-        item(key = "spending-summary") {
-            val periodCaption = when (selectedPeriod) {
-                PassbookPeriod.THIS_MONTH -> thisMonthName
-                PassbookPeriod.LAST_MONTH -> lastMonthName
-                PassbookPeriod.ALL_TIME -> "All SMS"
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Card(
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                    ) {
-                        Column(Modifier.padding(12.dp)) {
-                            Text(
-                                text = "Debits · $periodCaption",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Normal,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = "$currency${formatMoneyFast(periodDebit)}",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = "${periodDebitTxns.size} SMS alert${if (periodDebitTxns.size == 1) "" else "s"}",
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Normal,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    Card(
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                    ) {
-                        Column(Modifier.padding(12.dp)) {
-                            Text(
-                                text = "Credits · $periodCaption",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Normal,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = "$currency${formatMoneyFast(periodCredit)}",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.SemiBold,
-                                color = creditColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = "${periodCreditTxns.size} SMS alert${if (periodCreditTxns.size == 1) "" else "s"}",
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Normal,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 3. Latest Bank & Wallet Balance Cards
+        // 1. Latest Bank & Wallet Balance Cards
         if (balanceCards.isNotEmpty()) {
             item(key = "balances-section") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -494,7 +309,7 @@ fun FinancePassbookTab(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "No ${if (selectedFilter == FinanceFilter.ALL) "" else "${selectedFilter.label} "}transactions found for ${selectedPeriod.label.lowercase()}.",
+                            text = "No ${if (selectedFilter == FinanceFilter.ALL) "" else "${selectedFilter.label} "}transactions found.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -505,8 +320,6 @@ fun FinancePassbookTab(
             items(filteredTxns, key = { it.id }) { msg ->
                 val m = msg.meta
                 val merchant = m.txnMerchant?.takeIf { it.isNotBlank() } ?: msg.senderName
-                val avatarColor = remember(merchant) { pickSenderAvatarColor(merchant) }
-                val initials = remember(merchant) { senderInitials(merchant) }
                 val txnTime = remember(msg.timestamp) { formatShortTime(msg.timestamp) }
                 val isCredit = m.txnType == "CREDIT"
                 val txnCurrency = m.txnCurrency ?: currency

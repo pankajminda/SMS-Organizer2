@@ -12,12 +12,13 @@ import {
   Plus,
   Search,
   ShieldAlert,
+  SlidersHorizontal,
   Sparkles,
   Star,
   Trash2,
   X,
 } from 'lucide-react';
-import { InboxFilter, SmsCategory, SmsThread } from '../types/sms';
+import { InboxFilter, QuickSearchFilter, SmsCategory, SmsThread } from '../types/sms';
 import { formatCurrency, formatRelativeTime } from '../utils/smsParser';
 
 interface ThreadListProps {
@@ -26,6 +27,9 @@ interface ThreadListProps {
   onFilterChange: (filter: InboxFilter) => void;
   searchQuery: string;
   onSearchChange: (q: string) => void;
+  quickFilters: Set<QuickSearchFilter>;
+  onToggleQuickFilter: (filter: QuickSearchFilter) => void;
+  onClearQuickFilters: () => void;
   unreadOnly: boolean;
   onToggleUnreadOnly: () => void;
   selectedThreadId: string | null;
@@ -54,6 +58,14 @@ const FILTER_TABS: Array<{ id: InboxFilter; label: string }> = [
   { id: 'starred', label: 'Starred' },
   { id: 'archived', label: 'Archived' },
   { id: 'spam', label: 'Spam' },
+];
+
+const QUICK_FILTER_CHIPS: Array<{ id: QuickSearchFilter; label: string }> = [
+  { id: 'otp', label: 'OTPs' },
+  { id: 'links', label: 'Links' },
+  { id: 'bills', label: 'Bills' },
+  { id: 'starred', label: 'Starred' },
+  { id: 'unread', label: 'Unread' },
 ];
 
 function getInitials(name: string): string {
@@ -131,6 +143,9 @@ export const ThreadList: React.FC<ThreadListProps> = ({
   onFilterChange,
   searchQuery,
   onSearchChange,
+  quickFilters,
+  onToggleQuickFilter,
+  onClearQuickFilters,
   unreadOnly,
   onToggleUnreadOnly,
   selectedThreadId,
@@ -154,7 +169,9 @@ export const ThreadList: React.FC<ThreadListProps> = ({
   const searchTerms = getSearchTerms(searchQuery);
   const unreadThreadsCount = threads.filter((t) => t.unreadCount > 0).length;
   const [showHeaderMenu, setShowHeaderMenu] = useState(false);
+  const [showQuickFilters, setShowQuickFilters] = useState(false);
   const headerMenuRef = useRef<HTMLDivElement | null>(null);
+  const hasQuickFilters = quickFilters.size > 0;
 
   useEffect(() => {
     if (!showHeaderMenu) return;
@@ -327,18 +344,34 @@ export const ThreadList: React.FC<ThreadListProps> = ({
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Search senders, OTPs, PNRs, amounts..."
-              className="w-full h-10 pl-10 pr-9 rounded-full bg-[#EAF1FB] dark:bg-[#282A2C] text-sm text-[#1F1F1F] dark:text-[#E3E3E3] placeholder:text-[#5F6368] dark:placeholder:text-[#9AA0A6] focus:outline-none focus:ring-2 focus:ring-[#1A73E8]/35 transition-shadow"
+              className="w-full h-10 pl-10 pr-16 rounded-full bg-[#EAF1FB] dark:bg-[#282A2C] text-sm text-[#1F1F1F] dark:text-[#E3E3E3] placeholder:text-[#5F6368] dark:placeholder:text-[#9AA0A6] focus:outline-none focus:ring-2 focus:ring-[#1A73E8]/35 transition-shadow"
             />
-            {searchQuery && (
+            <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => onSearchChange('')}
+                  className="p-1.5 text-[#5F6368] hover:text-[#1F1F1F] dark:text-[#9AA0A6] dark:hover:text-[#E3E3E3]"
+                  aria-label="Clear search"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => onSearchChange('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-[#5F6368] hover:text-[#1F1F1F] dark:text-[#9AA0A6] dark:hover:text-[#E3E3E3]"
-                aria-label="Clear search"
+                onClick={() => setShowQuickFilters((v) => !v)}
+                aria-label="Toggle smart search filters"
+                aria-expanded={showQuickFilters || hasQuickFilters}
+                title="Smart search filters (OTPs, Links, Bills, Starred, Unread)"
+                className={`p-1.5 rounded-full transition-colors ${
+                  hasQuickFilters || showQuickFilters
+                    ? 'text-[#1A73E8] dark:text-[#8AB4F8] bg-[#D3E3FD]/70 dark:bg-[#0842A0]/50'
+                    : 'text-[#5F6368] dark:text-[#9AA0A6] hover:text-[#1F1F1F] dark:hover:text-[#E3E3E3]'
+                }`}
               >
-                <X className="w-3.5 h-3.5" />
+                <SlidersHorizontal className="w-3.5 h-3.5" />
               </button>
-            )}
+            </div>
           </div>
           <button
             type="button"
@@ -363,6 +396,38 @@ export const ThreadList: React.FC<ThreadListProps> = ({
             </span>
           </button>
         </div>
+
+        {/* Smart Search Filter Chips */}
+        {(showQuickFilters || hasQuickFilters || searchQuery.trim().length > 0) && (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 -mx-1 px-1 sift-scroll">
+            {QUICK_FILTER_CHIPS.map((chip) => {
+              const selected = quickFilters.has(chip.id);
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => onToggleQuickFilter(chip.id)}
+                  className={`h-7 px-2.5 rounded-full text-[11px] transition-colors whitespace-nowrap shrink-0 border ${
+                    selected
+                      ? 'bg-[#1A73E8] text-white border-transparent font-medium dark:bg-[#8AB4F8] dark:text-[#041E49]'
+                      : 'bg-white dark:bg-[#131314] text-[#5F6368] dark:text-[#9AA0A6] border-[#E0E2E0] dark:border-[#3C4043] hover:bg-[#F1F3F4] dark:hover:bg-[#282A2C]'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
+            {hasQuickFilters && (
+              <button
+                type="button"
+                onClick={onClearQuickFilters}
+                className="h-7 px-2 text-[11px] font-medium text-[#1A73E8] dark:text-[#8AB4F8] hover:underline whitespace-nowrap shrink-0"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Category Filter Tabs */}
         <div
@@ -456,8 +521,11 @@ export const ThreadList: React.FC<ThreadListProps> = ({
                       )
                     ) || last
                 : last;
-            const previewText =
-              searchTerms.length > 0
+            const draftPreview = thread.meta.draftText?.trim() || '';
+            const showDraftPreview = searchTerms.length === 0 && draftPreview.length > 0;
+            const previewText = showDraftPreview
+              ? draftPreview
+              : searchTerms.length > 0
                 ? buildMatchSnippet(matchedMessage.body, searchTerms)
                 : last.body;
             const isUnread = thread.unreadCount > 0;
@@ -553,8 +621,19 @@ export const ThreadList: React.FC<ThreadListProps> = ({
                   {/* Clean Preview Line + Circular Unread Count Badge */}
                   <div className="flex items-center gap-2">
                     <p className="text-xs leading-relaxed line-clamp-2 flex-1 font-normal text-[#5F6368] dark:text-[#9AA0A6]">
-                      {matchedMessage.direction === 'outgoing' ? 'You: ' : ''}
-                      {renderHighlightedText(previewText, searchTerms)}
+                      {showDraftPreview ? (
+                        <>
+                          <span className="font-medium text-[#D93025] dark:text-[#F28B82]">
+                            Draft:{' '}
+                          </span>
+                          {previewText}
+                        </>
+                      ) : (
+                        <>
+                          {matchedMessage.direction === 'outgoing' ? 'You: ' : ''}
+                          {renderHighlightedText(previewText, searchTerms)}
+                        </>
+                      )}
                     </p>
                     {isUnread && (
                       <span

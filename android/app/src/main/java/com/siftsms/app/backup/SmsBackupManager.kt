@@ -4,21 +4,32 @@ import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
 import android.provider.Telephony
-import android.util.Xml
 import androidx.core.content.FileProvider
 import com.siftsms.app.data.SmsRecord
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.xmlpull.v1.XmlPullParser
+import org.w3c.dom.Element
 import java.io.File
+import java.io.InputStream
 import java.io.OutputStream
+import java.nio.charset.StandardCharsets
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import javax.xml.parsers.DocumentBuilderFactory
 
 data class RestoreResult(
     val restoredCount: Int,
     val skippedDuplicates: Int
+)
+
+internal data class ParsedBackupSms(
+    val address: String,
+    val body: String,
+    val date: Long,
+    val type: Int,
+    val read: Int,
+    val contactName: String = ""
 )
 
 /**
@@ -28,27 +39,126 @@ data class RestoreResult(
  */
 object SmsBackupManager {
 
-    private fun writeXmlToStream(stream: OutputStream, messages: List<SmsRecord>) {
-        val serializer = Xml.newSerializer()
-        serializer.setOutput(stream, "UTF-8")
-        serializer.startDocument("UTF-8", true)
-        serializer.startTag("", "smses")
-        serializer.attribute("", "count", messages.size.toString())
+    internal const val TYPE_INBOX = 1
+    internal const val TYPE_SENT = 2
+    internal const val MAX_ROTATING_BACKUPS = 5
 
-        for (msg in messages) {
-            serializer.startTag("", "sms")
-            serializer.attribute("", "protocol", "0")
-            serializer.attribute("", "address", msg.address)
-            serializer.attribute("", "date", msg.timestamp.toString())
-            serializer.attribute("", "type", if (msg.isOutgoing) "2" else "1")
-            serializer.attribute("", "body", msg.body)
-            serializer.attribute("", "read", if (msg.read) "1" else "0")
-            serializer.attribute("", "contact_name", msg.senderName)
-            serializer.endTag("", "sms")
+    internal fun backupIntervalDays(frequency: String): Long? {
+        return when (frequency.trim().lowercase(Locale.ROOT)) {
+            "daily" -> 1L
+            "weekly" -> 7L
+            "monthly" -> 30L
+            else -> null
         }
+    }
 
-        serializer.endTag("", "smses")
-        serializer.endDocument()
+    internal fun selectBackupsToPrune(
+        fileNamesSortedNewestFirst: List<String>,
+        maxKeep: Int = MAX_ROTATING_BACKUPS
+    ): List<String> {
+        if (maxKeep <= 0) return fileNamesSortedNewestFirst
+        return if (fileNamesSortedNewestFirst.size <= maxKeep) emptyList()
+        else fileNamesSortedNewestFirst.drop(maxKeep)
+    }
+
+    internal fun escapeXmlAttribute(value: String): String {
+        val sb = StringBuilder(value.length + 16)
+        for (ch in value) {
+            when (ch) {
+                '&' -> sb.append("&amp;")
+                '<' -> sb.append("&lt;")
+                '>' -> sb.append("&gt;")
+                '"' -> sb.append("&quot;")
+                '\'' -> sb.append("&apos;")
+                '\n' -> sb.append("&#10;")
+                '\r' -> sb.append("&#13;")
+                '\t' -> sb.append("&#9;")
+                else -> {
+                    val code = ch.code
+                    // Strip XML 1.0 illegal control characters so generated XML is always well-formed
+                    if (code >= 0x20) sb.append(ch)
+                }
+            }
+        }
+        return sb.toString()
+    }
+
+    internal fun serializeMessagesToXml(messages: List<SmsRecord>): String {
+        val sb = StringBuilder(messages.size * 180 + 96)
+        sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n")
+        sb.append("<smses count=\"").append(messages.size).append("\">\n")
+        for (msg in messages) {
+            sb.append("  <sms protocol=\"0\"")
+                .append(" address=\"").append(escapeXmlAttribute(msg.address)).append('"')
+                .append(" date=\"").append(msg.timestamp).append('"')
+                .append(" type=\"").append(if (msg.isOutgoing) TYPE_SENT else TYPE_INBOX).append('"')
+                .append(" body=\"").append(escapeXmlAttribute(msg.body)).append('"')
+                .append(" read=\"").append(if (msg.read) "1" else "0").append('"')
+                .append(" contact_name=\"").append(escapeXmlAttribute(msg.senderName)).append('"')
+                .append(" />\n")
+        }
+        sb.append("</smses>\n")
+        return sb.toString()
+    }
+
+    internal fun parseBackupXml(
+        stream: InputStream,
+        defaultTimestamp: Long = System.currentTimeMillis()
+    ): List<ParsedBackupSms> {
+        val factory = DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = false
+            // Hardened against XXE / external DTD resolution
+            runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+            runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+            runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+            isExpandEntityReferences = false
+        }
+        val doc = factory.newDocumentBuilder().parse(stream)
+        val nodes = doc.getElementsByTagName("sms")
+        val results = ArrayList<ParsedBackupSms>(nodes.length)
+        for (i in 0 until nodes.length) {
+            val elem = nodes.item(i) as? Element ?: continue
+            val address = elem.getAttribute("address").trim()
+            if (address.isBlank()) continue
+            val body = elem.getAttribute("body")
+            val date = elem.getAttribute("date").toLongOrNull() ?: defaultTimestamp
+            val type = elem.getAttribute("type").toIntOrNull() ?: TYPE_INBOX
+            val read = elem.getAttribute("read").toIntOrNull() ?: 1
+            val contactName = elem.getAttribute("contact_name")
+            results.add(
+                ParsedBackupSms(
+                    address = address,
+                    body = body,
+                    date = date,
+                    type = type,
+                    read = read,
+                    contactName = contactName
+                )
+            )
+        }
+        return results
+    }
+
+    internal fun filterRestorableMessages(
+        parsed: List<ParsedBackupSms>,
+        existingKeys: MutableSet<String>
+    ): Pair<List<ParsedBackupSms>, Int> {
+        val toRestore = mutableListOf<ParsedBackupSms>()
+        var skipped = 0
+        for (sms in parsed) {
+            val key = "${sms.address}|${sms.date}"
+            if (existingKeys.contains(key)) {
+                skipped++
+            } else {
+                existingKeys.add(key)
+                toRestore.add(sms)
+            }
+        }
+        return toRestore to skipped
+    }
+
+    private fun writeXmlToStream(stream: OutputStream, messages: List<SmsRecord>) {
+        stream.write(serializeMessagesToXml(messages).toByteArray(StandardCharsets.UTF_8))
     }
 
     suspend fun exportToXml(context: Context, uri: Uri, messages: List<SmsRecord>): Int =
@@ -58,6 +168,32 @@ object SmsBackupManager {
             }
             messages.size
         }
+
+    /**
+     * Writes an automated rotating XML backup to internal app storage and prunes
+     * snapshots beyond [MAX_ROTATING_BACKUPS]. Returns (backupFile, sizeKb).
+     */
+    suspend fun createScheduledLocalBackup(
+        context: Context,
+        messages: List<SmsRecord>
+    ): Pair<File, Long> = withContext(Dispatchers.IO) {
+        val backupDir = File(context.filesDir, "auto_backups").apply { mkdirs() }
+        val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
+        val outFile = File(backupDir, "opensms-auto-backup-$stamp.xml")
+        outFile.outputStream().use { stream ->
+            writeXmlToStream(stream, messages)
+        }
+        val existingSorted = backupDir.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".xml") }
+            ?.sortedByDescending { it.lastModified() }
+            .orEmpty()
+        val namesToPrune = selectBackupsToPrune(existingSorted.map { it.name }).toSet()
+        existingSorted.forEach { f ->
+            if (f.name in namesToPrune) runCatching { f.delete() }
+        }
+        val sizeKb = (outFile.length() / 1024L).coerceAtLeast(1L)
+        outFile to sizeKb
+    }
 
     /**
      * Writes an XML backup to app cache and returns a content:// Uri via FileProvider
@@ -112,45 +248,27 @@ object SmsBackupManager {
         var skipped = 0
 
         context.contentResolver.openInputStream(uri)?.use { stream ->
-            val parser = Xml.newPullParser()
-            parser.setInput(stream, "UTF-8")
-            var eventType = parser.eventType
-            while (eventType != XmlPullParser.END_DOCUMENT) {
-                if (eventType == XmlPullParser.START_TAG && parser.name == "sms") {
-                    val address = parser.getAttributeValue(null, "address").orEmpty().trim()
-                    val body = parser.getAttributeValue(null, "body").orEmpty()
-                    val date = parser.getAttributeValue(null, "date")?.toLongOrNull()
-                        ?: System.currentTimeMillis()
-                    val type = parser.getAttributeValue(null, "type")?.toIntOrNull()
-                        ?: Telephony.Sms.MESSAGE_TYPE_INBOX
-                    val read = parser.getAttributeValue(null, "read")?.toIntOrNull() ?: 1
+            val parsed = parseBackupXml(stream)
+            val (toInsert, skippedDupes) = filterRestorableMessages(parsed, existingKeys)
+            skipped += skippedDupes
 
-                    if (address.isNotBlank()) {
-                        val key = "$address|$date"
-                        if (existingKeys.contains(key)) {
-                            skipped++
-                        } else {
-                            val values = ContentValues().apply {
-                                put(Telephony.Sms.ADDRESS, address)
-                                put(Telephony.Sms.BODY, body)
-                                put(Telephony.Sms.DATE, date)
-                                put(Telephony.Sms.TYPE, type)
-                                put(Telephony.Sms.READ, read)
-                                put(Telephony.Sms.SEEN, 1)
-                            }
-                            val targetUri = if (type == Telephony.Sms.MESSAGE_TYPE_SENT) {
-                                Telephony.Sms.Sent.CONTENT_URI
-                            } else {
-                                Telephony.Sms.Inbox.CONTENT_URI
-                            }
-                            if (context.contentResolver.insert(targetUri, values) != null) {
-                                existingKeys.add(key)
-                                restored++
-                            }
-                        }
-                    }
+            for (sms in toInsert) {
+                val values = ContentValues().apply {
+                    put(Telephony.Sms.ADDRESS, sms.address)
+                    put(Telephony.Sms.BODY, sms.body)
+                    put(Telephony.Sms.DATE, sms.date)
+                    put(Telephony.Sms.TYPE, sms.type)
+                    put(Telephony.Sms.READ, sms.read)
+                    put(Telephony.Sms.SEEN, 1)
                 }
-                eventType = parser.next()
+                val targetUri = if (sms.type == Telephony.Sms.MESSAGE_TYPE_SENT) {
+                    Telephony.Sms.Sent.CONTENT_URI
+                } else {
+                    Telephony.Sms.Inbox.CONTENT_URI
+                }
+                if (context.contentResolver.insert(targetUri, values) != null) {
+                    restored++
+                }
             }
         }
         RestoreResult(restoredCount = restored, skippedDuplicates = skipped)

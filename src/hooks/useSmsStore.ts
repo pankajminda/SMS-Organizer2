@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   createSeedData,
   DEFAULT_CLEANUP_SETTINGS,
@@ -10,6 +10,7 @@ import {
   CustomRule,
   InboxFilter,
   ParsedReminder,
+  QuickSearchFilter,
   SimSlot,
   SmsCategory,
   SmsMessage,
@@ -49,6 +50,20 @@ export interface HeadsUpNotification {
   body: string;
   category: SmsCategory;
   otpCode?: string;
+}
+
+export interface DeviceBatteryStatus {
+  levelPercent: number | null;
+  charging: boolean;
+}
+
+interface BatteryManagerLike extends EventTarget {
+  level: number;
+  charging: boolean;
+}
+
+interface NavigatorWithBattery extends Navigator {
+  getBattery?: () => Promise<BatteryManagerLike>;
 }
 
 function loadInitialState(): PersistedState {
@@ -109,12 +124,60 @@ export function useSmsStore() {
   const [activeSection, setActiveSection] = useState<AppSection>('messages');
   const [activeFilter, setActiveFilter] = useState<InboxFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [quickFilters, setQuickFilters] = useState<Set<QuickSearchFilter>>(() => new Set());
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [modalMode, setModalMode] = useState<'compose' | 'simulate' | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [headsUp, setHeadsUp] = useState<HeadsUpNotification | null>(null);
+  const [batteryStatus, setBatteryStatus] = useState<DeviceBatteryStatus>({
+    levelPercent: null,
+    charging: false,
+  });
+
+  // Observe real device battery state via the standard Web Battery Status API when available
+  useEffect(() => {
+    const nav = navigator as NavigatorWithBattery;
+    if (typeof nav.getBattery !== 'function') return;
+
+    let mounted = true;
+    let manager: BatteryManagerLike | null = null;
+    const syncBattery = () => {
+      if (!mounted || !manager) return;
+      setBatteryStatus({
+        levelPercent: Math.round(manager.level * 100),
+        charging: Boolean(manager.charging),
+      });
+    };
+
+    nav
+      .getBattery()
+      .then((bat) => {
+        if (!mounted) return;
+        manager = bat;
+        syncBattery();
+        bat.addEventListener('levelchange', syncBattery);
+        bat.addEventListener('chargingchange', syncBattery);
+      })
+      .catch(() => {
+        // Battery API unavailable or restricted in current browser context
+      });
+
+    return () => {
+      mounted = false;
+      if (manager) {
+        manager.removeEventListener('levelchange', syncBattery);
+        manager.removeEventListener('chargingchange', syncBattery);
+      }
+    };
+  }, []);
+
+  const isBatterySaverActive =
+    settings.batterySaverMode &&
+    batteryStatus.levelPercent !== null &&
+    batteryStatus.levelPercent < 20 &&
+    !batteryStatus.charging;
 
   // Sync dark class on <html>
   useEffect(() => {
@@ -175,12 +238,83 @@ export function useSmsStore() {
     return () => window.clearInterval(interval);
   }, []);
 
+  const messagesRef = useRef<SmsMessage[]>(messages);
+  messagesRef.current = messages;
+
   const showToast = (msg: string) => {
     setToast(msg);
     window.setTimeout(() => {
       setToast((curr) => (curr === msg ? null : curr));
     }, 2600);
   };
+
+  // Automatically purge expired non-starred OTP messages older than 24 hours when enabled
+  useEffect(() => {
+    if (!settings.autoDeleteOtpAfter24h) return;
+
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const purgeExpiredOtps = () => {
+      const now = Date.now();
+      const expiredIds = new Set(
+        messagesRef.current
+          .filter((m) => !m.starred && Boolean(m.otp) && now - m.timestamp >= DAY_MS)
+          .map((m) => m.id)
+      );
+      if (expiredIds.size === 0) return;
+
+      setMessages((prev) => prev.filter((m) => !expiredIds.has(m.id)));
+      setSettings((prev) => ({
+        ...prev,
+        lastCleanupAt: now,
+        lastCleanedCount: expiredIds.size,
+      }));
+      showToast(
+        `Auto-deleted ${expiredIds.size} expired OTP ${expiredIds.size === 1 ? 'SMS' : 'messages'}`
+      );
+    };
+
+    purgeExpiredOtps();
+    const interval = window.setInterval(purgeExpiredOtps, 60_000);
+    return () => window.clearInterval(interval);
+  }, [settings.autoDeleteOtpAfter24h]);
+
+  // Background non-urgent category sync & retention cadence (Promotions & Spam):
+  // Runs every 60s normally, reduced 10x to every 10 minutes when Battery-Saving Mode is active (<20%)
+  useEffect(() => {
+    const cadenceMs = isBatterySaverActive ? 10 * 60_000 : 60_000;
+    const interval = window.setInterval(() => {
+      const now = Date.now();
+      const DAY_MS = 24 * 60 * 60 * 1000;
+      const expiredNonUrgentIds = new Set(
+        messagesRef.current
+          .filter((m) => {
+            if (m.starred) return false;
+            const ageMs = now - m.timestamp;
+            if (
+              settings.promoRetentionDays > 0 &&
+              m.detectedCategory === 'promotions' &&
+              ageMs > settings.promoRetentionDays * DAY_MS
+            ) {
+              return true;
+            }
+            if (
+              settings.spamRetentionDays > 0 &&
+              m.detectedCategory === 'spam' &&
+              ageMs > settings.spamRetentionDays * DAY_MS
+            ) {
+              return true;
+            }
+            return false;
+          })
+          .map((m) => m.id)
+      );
+      if (expiredNonUrgentIds.size > 0) {
+        setMessages((prev) => prev.filter((m) => !expiredNonUrgentIds.has(m.id)));
+      }
+    }, cadenceMs);
+
+    return () => window.clearInterval(interval);
+  }, [isBatterySaverActive, settings.promoRetentionDays, settings.spamRetentionDays]);
 
   const copyToClipboard = (text: string, label: string) => {
     if (navigator.clipboard?.writeText) {
@@ -278,8 +412,36 @@ export function useSmsStore() {
     return counts;
   }, [allThreads]);
 
+  const toggleQuickFilter = (filter: QuickSearchFilter) => {
+    setQuickFilters((prev) => {
+      const next = new Set(prev);
+      if (next.has(filter)) next.delete(filter);
+      else next.add(filter);
+      return next;
+    });
+  };
+
+  const clearQuickFilters = () => setQuickFilters(new Set());
+
   const filteredThreads = useMemo(() => {
     const terms = searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const linkRegex = /(https?:\/\/|www\.)/i;
+    const matchesQuick = (m: SmsMessage, filter: QuickSearchFilter): boolean => {
+      switch (filter) {
+        case 'otp':
+          return Boolean(m.otp);
+        case 'links':
+          return linkRegex.test(m.body);
+        case 'bills':
+          return m.reminder?.type === 'bill';
+        case 'starred':
+          return m.starred;
+        case 'unread':
+          return m.direction === 'incoming' && !m.read;
+      }
+    };
+    const activeQuickList = Array.from(quickFilters);
+
     return allThreads.filter((t) => {
       if (activeFilter === 'archived') {
         if (!t.meta.archived) return false;
@@ -294,6 +456,13 @@ export function useSmsStore() {
 
       if (unreadOnly && t.unreadCount === 0) return false;
 
+      if (activeQuickList.length > 0) {
+        const hasAllQuick = activeQuickList.every((qf) =>
+          t.messages.some((m) => matchesQuick(m, qf))
+        );
+        if (!hasAllQuick) return false;
+      }
+
       if (terms.length > 0) {
         const senderText = `${t.meta.senderName} ${t.meta.senderId}`.toLowerCase();
         const hitSender = terms.every((term) => senderText.includes(term));
@@ -306,7 +475,7 @@ export function useSmsStore() {
 
       return true;
     });
-  }, [allThreads, activeFilter, unreadOnly, searchQuery]);
+  }, [allThreads, activeFilter, unreadOnly, searchQuery, quickFilters]);
 
   const freshOtp = useMemo(() => {
     const cutoff = Date.now() - 60 * 60 * 1000;
@@ -383,7 +552,58 @@ export function useSmsStore() {
     );
 
     setMessages((prev) => [...prev, newMsg]);
+    setThreadMeta((prev) => {
+      const current = prev[threadId];
+      if (!current) return prev;
+      return {
+        ...prev,
+        [threadId]: {
+          ...current,
+          draftText: '',
+          preferredSimSlot: simSlot,
+        },
+      };
+    });
     if (isScheduled) showToast('SMS scheduled for delivery');
+  };
+
+  const handleSaveDraft = (threadId: string, draftText: string) => {
+    setThreadMeta((prev) => {
+      const current = prev[threadId];
+      if (!current || (current.draftText || '') === draftText) return prev;
+      return {
+        ...prev,
+        [threadId]: {
+          ...current,
+          draftText,
+        },
+      };
+    });
+  };
+
+  const handleSavePreferredSim = (threadId: string, simSlot: SimSlot) => {
+    setThreadMeta((prev) => {
+      const current = prev[threadId];
+      if (!current || current.preferredSimSlot === simSlot) return prev;
+      return {
+        ...prev,
+        [threadId]: {
+          ...current,
+          preferredSimSlot: simSlot,
+        },
+      };
+    });
+  };
+
+  const handleRetryFailedMessage = (messageId: string) => {
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === messageId
+          ? { ...m, deliveryStatus: 'delivered', timestamp: Date.now() }
+          : m
+      )
+    );
+    showToast('Retrying SMS delivery');
   };
 
   const handleSendNewMessage = (
@@ -480,6 +700,13 @@ export function useSmsStore() {
     });
 
     setMessages((prev) => [...prev, parsed]);
+
+    const isNonUrgent =
+      !parsed.otp &&
+      (parsed.detectedCategory === 'promotions' || parsed.detectedCategory === 'spam');
+    if (isBatterySaverActive && isNonUrgent) {
+      return;
+    }
 
     const notif: HeadsUpNotification = {
       id: parsed.id,
@@ -680,38 +907,35 @@ export function useSmsStore() {
   const handleRunCleanupNow = () => {
     const now = Date.now();
     const DAY_MS = 24 * 60 * 60 * 1000;
-    let removed = 0;
+    const effectiveOtpDays = settings.autoDeleteOtpAfter24h ? 1 : settings.otpRetentionDays;
+    const removedIds = new Set<string>();
 
-    setMessages((prev) =>
-      prev.filter((m) => {
-        if (m.starred) return true;
-        const ageMs = now - m.timestamp;
-        if (settings.otpRetentionDays > 0 && m.otp && ageMs > settings.otpRetentionDays * DAY_MS) {
-          removed++;
-          return false;
-        }
-        if (
-          settings.promoRetentionDays > 0 &&
-          m.detectedCategory === 'promotions' &&
-          ageMs > settings.promoRetentionDays * DAY_MS
-        ) {
-          removed++;
-          return false;
-        }
-        if (
-          settings.spamRetentionDays > 0 &&
-          m.detectedCategory === 'spam' &&
-          ageMs > settings.spamRetentionDays * DAY_MS
-        ) {
-          removed++;
-          return false;
-        }
-        return true;
-      })
-    );
+    for (const m of messagesRef.current) {
+      if (m.starred) continue;
+      const ageMs = now - m.timestamp;
+      if (effectiveOtpDays > 0 && m.otp && ageMs >= effectiveOtpDays * DAY_MS) {
+        removedIds.add(m.id);
+      } else if (
+        settings.promoRetentionDays > 0 &&
+        m.detectedCategory === 'promotions' &&
+        ageMs > settings.promoRetentionDays * DAY_MS
+      ) {
+        removedIds.add(m.id);
+      } else if (
+        settings.spamRetentionDays > 0 &&
+        m.detectedCategory === 'spam' &&
+        ageMs > settings.spamRetentionDays * DAY_MS
+      ) {
+        removedIds.add(m.id);
+      }
+    }
 
-    setSettings((prev) => ({ ...prev, lastCleanupAt: now, lastCleanedCount: removed }));
-    showToast(`Cleaned up ${removed} expired SMS`);
+    if (removedIds.size > 0) {
+      setMessages((prev) => prev.filter((m) => !removedIds.has(m.id)));
+    }
+
+    setSettings((prev) => ({ ...prev, lastCleanupAt: now, lastCleanedCount: removedIds.size }));
+    showToast(`Cleaned up ${removedIds.size} expired SMS`);
   };
 
   const handleAddRule = (rule: Omit<CustomRule, 'id'>) => {
@@ -823,6 +1047,9 @@ export function useSmsStore() {
     setActiveFilter,
     searchQuery,
     setSearchQuery,
+    quickFilters,
+    toggleQuickFilter,
+    clearQuickFilters,
     unreadOnly,
     setUnreadOnly,
     selectedThreadId,
@@ -834,6 +1061,8 @@ export function useSmsStore() {
     toast,
     headsUp,
     setHeadsUp,
+    batteryStatus,
+    isBatterySaverActive,
     categoryCounts,
     filteredThreads,
     freshOtp,
@@ -844,6 +1073,9 @@ export function useSmsStore() {
     handleSelectThread,
     handleOpenThreadFromOtherTab,
     handleSendMessage,
+    handleSaveDraft,
+    handleSavePreferredSim,
+    handleRetryFailedMessage,
     handleSendNewMessage,
     handleSimulateIncoming,
     handleSendScheduledNow,

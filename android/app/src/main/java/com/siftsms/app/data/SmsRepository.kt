@@ -44,6 +44,18 @@ private data class RawSmsRow(
     val subId: Int
 )
 
+internal fun resolveSmsDeliveryStatus(type: Int, status: Int): SmsDeliveryStatus {
+    return when (type) {
+        Telephony.Sms.MESSAGE_TYPE_FAILED -> SmsDeliveryStatus.FAILED
+        Telephony.Sms.MESSAGE_TYPE_OUTBOX, Telephony.Sms.MESSAGE_TYPE_QUEUED -> SmsDeliveryStatus.SENDING
+        Telephony.Sms.MESSAGE_TYPE_SENT -> {
+            if (status == Telephony.Sms.STATUS_COMPLETE) SmsDeliveryStatus.DELIVERED
+            else SmsDeliveryStatus.SENT
+        }
+        else -> SmsDeliveryStatus.NONE
+    }
+}
+
 /**
  * Bridges Android's native Telephony.Sms ContentProvider with Room overlay tables
  * and the on-device ML classification service.
@@ -142,7 +154,8 @@ class SmsRepository(
                             val type = if (typeIdx >= 0) c.getInt(typeIdx) else Telephony.Sms.MESSAGE_TYPE_INBOX
                             val isOut = type == Telephony.Sms.MESSAGE_TYPE_SENT ||
                                 type == Telephony.Sms.MESSAGE_TYPE_OUTBOX ||
-                                type == Telephony.Sms.MESSAGE_TYPE_QUEUED
+                                type == Telephony.Sms.MESSAGE_TYPE_QUEUED ||
+                                type == Telephony.Sms.MESSAGE_TYPE_FAILED
                             val isRead = if (readIdx >= 0) c.getInt(readIdx) == 1 else true
                             if (isOut) outgoing++ else {
                                 incoming++
@@ -171,7 +184,7 @@ class SmsRepository(
      * 2. Trains the on-device Multinomial Naive Bayes model from user interactions & corrections.
      * 3. Re-scores all SMS messages with the fresh model and persists updates to Room.
      */
-    suspend fun runBackgroundMlTrainingAndClassification(): Int = withContext(Dispatchers.IO) {
+    suspend fun runBackgroundMlTrainingAndClassification(skipNonUrgent: Boolean = false): Int = withContext(Dispatchers.IO) {
         if (!hasReadSmsPermission()) return@withContext 0
         preloadContactsIfNeeded()
 
@@ -243,8 +256,13 @@ class SmsRepository(
         var changedCount = 0
 
         for (row in rawRows) {
-            val contactName = resolveContactName(row.address)
             val existingCached = cachedMap[row.id]
+            if (skipNonUrgent && existingCached != null &&
+                BatterySaverPolicy.isNonUrgentCategory(existingCached.detectedCategory)
+            ) {
+                continue
+            }
+            val contactName = resolveContactName(row.address)
             val fresh = SmsIntelligenceEngine.analyze(
                 smsId = row.id,
                 address = row.address,
@@ -351,7 +369,8 @@ class SmsRepository(
                 val type = if (typeIdx >= 0) c.getInt(typeIdx) else Telephony.Sms.MESSAGE_TYPE_INBOX
                 val isOutgoing = type == Telephony.Sms.MESSAGE_TYPE_SENT ||
                     type == Telephony.Sms.MESSAGE_TYPE_OUTBOX ||
-                    type == Telephony.Sms.MESSAGE_TYPE_QUEUED
+                    type == Telephony.Sms.MESSAGE_TYPE_QUEUED ||
+                    type == Telephony.Sms.MESSAGE_TYPE_FAILED
                 val read = if (readIdx >= 0) c.getInt(readIdx) == 1 else true
                 val subId = if (subIdx >= 0) c.getInt(subIdx) else -1
                 val normalized = normCache.getOrPut(address) {
@@ -467,7 +486,8 @@ class SmsRepository(
             Telephony.Sms.BODY,
             Telephony.Sms.DATE,
             Telephony.Sms.TYPE,
-            Telephony.Sms.READ
+            Telephony.Sms.READ,
+            Telephony.Sms.STATUS
         )
         return try {
             context.contentResolver.query(
@@ -530,7 +550,7 @@ class SmsRepository(
                         messages = emptyList(),
                         isComplete = true,
                         hasReadPermission = true,
-                        error = "Android SMS provider returned no cursor. Verify SMS Organizer2 is set as Default SMS App."
+                        error = "Android SMS provider returned no cursor. Verify OpenSMS Organizer is set as Default SMS App."
                     )
                 )
                 return@withContext
@@ -552,6 +572,7 @@ class SmsRepository(
                 val dateIdx = c.getColumnIndex(Telephony.Sms.DATE)
                 val typeIdx = c.getColumnIndex(Telephony.Sms.TYPE)
                 val readIdx = c.getColumnIndex(Telephony.Sms.READ)
+                val statusIdx = c.getColumnIndex(Telephony.Sms.STATUS)
                 val subIdx = c.getColumnIndex(Telephony.Sms.SUBSCRIPTION_ID)
 
                 var count = 0
@@ -566,8 +587,11 @@ class SmsRepository(
                     val type = if (typeIdx >= 0) c.getInt(typeIdx) else Telephony.Sms.MESSAGE_TYPE_INBOX
                     val isOutgoing = type == Telephony.Sms.MESSAGE_TYPE_SENT ||
                         type == Telephony.Sms.MESSAGE_TYPE_OUTBOX ||
-                        type == Telephony.Sms.MESSAGE_TYPE_QUEUED
+                        type == Telephony.Sms.MESSAGE_TYPE_QUEUED ||
+                        type == Telephony.Sms.MESSAGE_TYPE_FAILED
                     val read = if (readIdx >= 0) c.getInt(readIdx) == 1 else true
+                    val status = if (statusIdx >= 0) c.getInt(statusIdx) else Telephony.Sms.STATUS_NONE
+                    val deliveryStatus = resolveSmsDeliveryStatus(type, status)
                     val subId = if (subIdx >= 0) c.getInt(subIdx) else -1
 
                     val (contactName, normalized, displayName) = senderInfoCache.getOrPut(address) {
@@ -644,7 +668,8 @@ class SmsRepository(
                             isOutgoing = isOutgoing,
                             read = read,
                             subscriptionId = subId,
-                            meta = meta
+                            meta = meta,
+                            deliveryStatus = deliveryStatus
                         )
                     )
 
@@ -818,6 +843,44 @@ class SmsRepository(
 
     suspend fun upsertThreadMeta(meta: ThreadMetaEntity) {
         db.threadMetaDao().upsert(meta)
+    }
+
+    suspend fun saveThreadDraft(
+        normalizedAddress: String,
+        rawAddress: String,
+        displayName: String,
+        draftText: String
+    ) {
+        val updated = db.threadMetaDao().updateDraft(normalizedAddress, draftText)
+        if (updated == 0) {
+            db.threadMetaDao().upsert(
+                ThreadMetaEntity(
+                    normalizedAddress = normalizedAddress,
+                    rawAddress = rawAddress,
+                    displayName = displayName,
+                    draftText = draftText
+                )
+            )
+        }
+    }
+
+    suspend fun saveThreadPreferredSim(
+        normalizedAddress: String,
+        rawAddress: String,
+        displayName: String,
+        preferredSimId: Int
+    ) {
+        val updated = db.threadMetaDao().updatePreferredSim(normalizedAddress, preferredSimId)
+        if (updated == 0) {
+            db.threadMetaDao().upsert(
+                ThreadMetaEntity(
+                    normalizedAddress = normalizedAddress,
+                    rawAddress = rawAddress,
+                    displayName = displayName,
+                    preferredSimId = preferredSimId
+                )
+            )
+        }
     }
 
     suspend fun addRule(rule: CustomRuleEntity) {

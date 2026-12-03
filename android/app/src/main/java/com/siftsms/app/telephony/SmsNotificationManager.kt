@@ -25,6 +25,7 @@ import com.siftsms.app.SiftSmsApplication
 import com.siftsms.app.data.ParsedSmsMetaEntity
 import com.siftsms.app.data.ReminderType
 import com.siftsms.app.data.SmsCategory
+import com.siftsms.app.data.SmsRecord
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -38,6 +39,17 @@ object SmsNotificationManager {
     const val CHANNEL_PROMOTIONS = "sift_promotions"
     const val CHANNEL_REMINDERS = "sift_reminders"
     private const val GROUP_KEY_SMS = "com.siftsms.app.SMS_NOTIFICATIONS"
+    private const val SUMMARY_NOTIFICATION_ID = 900_001
+
+    internal fun shouldApplyLockScreenPrivacy(
+        hideSensitiveOnLockScreen: Boolean,
+        category: SmsCategory,
+        hasOtp: Boolean,
+        hasFinancialData: Boolean
+    ): Boolean {
+        if (!hideSensitiveOnLockScreen) return false
+        return hasOtp || hasFinancialData || category == SmsCategory.TRANSACTIONS
+    }
 
     private val indianFormat = object : ThreadLocal<NumberFormat>() {
         override fun initialValue(): NumberFormat =
@@ -85,7 +97,8 @@ object SmsNotificationManager {
         category: SmsCategory,
         otpCode: String?,
         meta: ParsedSmsMetaEntity? = null,
-        subscriptionId: Int = -1
+        subscriptionId: Int = -1,
+        hideSensitiveOnLockScreen: Boolean = false
     ) {
         if (category == SmsCategory.SPAM) return
 
@@ -174,11 +187,140 @@ object SmsNotificationManager {
             )
         }
 
+        val hasFinancial = meta != null && (meta.txnAmount != null || meta.txnBalance != null || meta.reminderAmount != null)
+        if (shouldApplyLockScreenPrivacy(
+                hideSensitiveOnLockScreen = hideSensitiveOnLockScreen,
+                category = category,
+                hasOtp = !otpCode.isNullOrBlank(),
+                hasFinancialData = hasFinancial
+            )
+        ) {
+            val channelId = when {
+                !otpCode.isNullOrBlank() || hasFinancial || category == SmsCategory.TRANSACTIONS -> CHANNEL_TRANSACTIONS
+                meta?.reminderType != null -> CHANNEL_REMINDERS
+                else -> CHANNEL_PERSONAL
+            }
+            val publicVersion = NotificationCompat.Builder(context, channelId)
+                .setSmallIcon(android.R.drawable.sym_action_chat)
+                .setContentTitle("OpenSMS Organizer")
+                .setContentText("Sensitive message hidden · Unlock to view")
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .build()
+            builder.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(publicVersion)
+        }
+
         try {
-            NotificationManagerCompat.from(context).notify(notifId, builder.build())
+            val nm = NotificationManagerCompat.from(context)
+            nm.notify(notifId, builder.build())
+            postGroupSummary(context, nm)
         } catch (_: SecurityException) {
             // POST_NOTIFICATIONS permission not yet granted on Android 13+
         }
+    }
+
+    /**
+     * Posts a proactive reminder notification ahead of a bill due date, flight, train, or delivery.
+     */
+    fun showUpcomingReminderAlert(
+        context: Context,
+        msg: SmsRecord,
+        hideSensitiveOnLockScreen: Boolean = false
+    ) {
+        val remType = msg.meta.reminderType ?: return
+        val notifId = (700_000 + (msg.id % 100_000L)).toInt()
+        val openIntent = PendingIntent.getActivity(
+            context,
+            notifId,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra("open_address", msg.address)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val currency = msg.meta.txnCurrency ?: "₹"
+        val title = when (remType) {
+            ReminderType.BILL -> {
+                val amtPart = msg.meta.reminderAmount?.let { " · $currency${formatAmount(it)}" }.orEmpty()
+                "Upcoming Bill$amtPart"
+            }
+            ReminderType.FLIGHT -> "Upcoming ${msg.meta.reminderTitle ?: "Flight"}"
+            ReminderType.TRAIN -> "Upcoming ${msg.meta.reminderTitle ?: "Train"}"
+            ReminderType.DELIVERY -> msg.meta.reminderTitle ?: "Delivery Today"
+            ReminderType.APPOINTMENT -> msg.meta.reminderTitle ?: "Upcoming Appointment"
+        }
+        val subtitle = buildString {
+            append(msg.meta.reminderTitle ?: msg.senderName)
+            msg.meta.reminderDueDate?.takeIf { it.isNotBlank() }?.let {
+                append(" · ")
+                append(it)
+            }
+            msg.meta.reminderRefCode?.takeIf { it.isNotBlank() }?.let {
+                append(" · ")
+                append(it)
+            }
+        }
+
+        val markDoneIntent = createActionIntent(
+            context, notifId + 4000, NotificationActionReceiver.ACTION_COMPLETE_REMINDER, notifId, msg.id
+        )
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+            .setSmallIcon(android.R.drawable.sym_action_chat)
+            .setContentTitle(title)
+            .setContentText(subtitle)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(subtitle))
+            .addAction(0, "Mark Done", markDoneIntent)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .setGroup(GROUP_KEY_SMS)
+            .setContentIntent(openIntent)
+
+        if (hideSensitiveOnLockScreen && remType == ReminderType.BILL && msg.meta.reminderAmount != null) {
+            val publicVersion = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+                .setSmallIcon(android.R.drawable.sym_action_chat)
+                .setContentTitle("Upcoming bill reminder")
+                .setContentText("Unlock to view bill details")
+                .build()
+            builder.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(publicVersion)
+        }
+
+        try {
+            val nm = NotificationManagerCompat.from(context)
+            nm.notify(notifId, builder.build())
+            postGroupSummary(context, nm)
+        } catch (_: SecurityException) {
+            // POST_NOTIFICATIONS permission not yet granted
+        }
+    }
+
+    private fun postGroupSummary(context: Context, nm: NotificationManagerCompat) {
+        val openInbox = PendingIntent.getActivity(
+            context,
+            SUMMARY_NOTIFICATION_ID,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val summary = NotificationCompat.Builder(context, CHANNEL_PERSONAL)
+            .setSmallIcon(android.R.drawable.sym_action_chat)
+            .setContentTitle("OpenSMS Organizer")
+            .setContentText("New messages")
+            .setStyle(
+                NotificationCompat.InboxStyle()
+                    .setSummaryText("OpenSMS Organizer")
+            )
+            .setGroup(GROUP_KEY_SMS)
+            .setGroupSummary(true)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            .setAutoCancel(true)
+            .setContentIntent(openInbox)
+            .build()
+        nm.notify(SUMMARY_NOTIFICATION_ID, summary)
     }
 
     private fun buildOtpNotification(

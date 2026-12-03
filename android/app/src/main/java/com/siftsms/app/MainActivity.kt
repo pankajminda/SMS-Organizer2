@@ -91,8 +91,8 @@ class MainActivity : ComponentActivity() {
         val driveIntent = Intent(Intent.ACTION_SEND).apply {
             type = "application/xml"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "SMS Organizer2 Backup")
-            clipData = ClipData.newRawUri("SMS Organizer2 Backup", uri)
+            putExtra(Intent.EXTRA_SUBJECT, "OpenSMS Organizer Backup")
+            clipData = ClipData.newRawUri("OpenSMS Organizer Backup", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             setPackage("com.google.android.apps.docs")
         }
@@ -102,8 +102,8 @@ class MainActivity : ComponentActivity() {
             val fallback = Intent(Intent.ACTION_SEND).apply {
                 type = "application/xml"
                 putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, "SMS Organizer2 Backup")
-                clipData = ClipData.newRawUri("SMS Organizer2 Backup", uri)
+                putExtra(Intent.EXTRA_SUBJECT, "OpenSMS Organizer Backup")
+                clipData = ClipData.newRawUri("OpenSMS Organizer Backup", uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             startActivity(Intent.createChooser(fallback, "Backup SMS to Google Drive"))

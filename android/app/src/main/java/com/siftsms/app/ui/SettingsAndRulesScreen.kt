@@ -22,10 +22,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.AutoDelete
+import androidx.compose.material.icons.outlined.BatterySaver
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Sms
@@ -45,6 +49,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -73,6 +80,12 @@ internal fun SettingsAndRulesScreen(
     otpDays: Int,
     promoDays: Int,
     spamDays: Int,
+    autoDeleteOtpAfter24h: Boolean,
+    batterySaverMode: Boolean,
+    batteryLevelPercent: Int,
+    isBatterySaverActive: Boolean,
+    hideSensitiveOnLockScreen: Boolean,
+    proactiveReminderAlerts: Boolean,
     lastBackupTimestamp: Long,
     lastBackupSizeKb: Long,
     lastBackupCount: Int,
@@ -81,6 +94,10 @@ internal fun SettingsAndRulesScreen(
     onBack: () -> Unit,
     onRequestDefaultSms: () -> Unit,
     onUpdateCleanup: (Int, Int, Int) -> Unit,
+    onToggleAutoDeleteOtpAfter24h: (Boolean) -> Unit,
+    onToggleBatterySaverMode: (Boolean) -> Unit,
+    onToggleHideSensitiveOnLockScreen: (Boolean) -> Unit,
+    onToggleProactiveReminderAlerts: (Boolean) -> Unit,
     onUpdateAutoBackup: (String) -> Unit,
     onRunCleanupNow: () -> Unit,
     onRetrainMl: () -> Unit,
@@ -188,7 +205,7 @@ internal fun SettingsAndRulesScreen(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = if (isDefaultSms) "SMS Organizer2 is your default messaging app"
+                            text = if (isDefaultSms) "OpenSMS Organizer is your default messaging app"
                             else "Not set as default SMS app",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Normal,
@@ -210,6 +227,141 @@ internal fun SettingsAndRulesScreen(
                             )
                         }
                     }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Switch) {
+                            onToggleBatterySaverMode(!batterySaverMode)
+                        }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.BatterySaver,
+                        contentDescription = null,
+                        tint = if (isBatterySaverActive) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(16.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Battery-saving mode",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Normal,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        val batterySubtitle = if (isBatterySaverActive) {
+                            "Active ($batteryLevelPercent% battery) · Promotions & Spam background sync reduced from 6h to 24h. Personal, Transactions & OTPs stay real-time."
+                        } else {
+                            "Reduces background sync frequency for Promotions & Spam when battery is below 20%. Personal, Transactions & OTPs stay real-time."
+                        }
+                        Text(
+                            text = batterySubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Normal,
+                            color = if (isBatterySaverActive) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = batterySaverMode,
+                        onCheckedChange = onToggleBatterySaverMode,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary
+                        )
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Switch) {
+                            onToggleHideSensitiveOnLockScreen(!hideSensitiveOnLockScreen)
+                        }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Lock,
+                        contentDescription = null,
+                        tint = if (hideSensitiveOnLockScreen) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(16.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Hide OTP & bank details on lock screen",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Normal,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Redacts OTP codes and transaction amounts from lock-screen notifications until unlocked.",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Normal,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = hideSensitiveOnLockScreen,
+                        onCheckedChange = onToggleHideSensitiveOnLockScreen,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary
+                        )
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Switch) {
+                            onToggleProactiveReminderAlerts(!proactiveReminderAlerts)
+                        }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.NotificationsActive,
+                        contentDescription = null,
+                        tint = if (proactiveReminderAlerts) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(16.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Upcoming bill & travel alerts",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Normal,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Sends a reminder notification a day before unpaid bills, flights, trains, or deliveries due today.",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Normal,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = proactiveReminderAlerts,
+                        onCheckedChange = onToggleProactiveReminderAlerts,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary
+                        )
+                    )
                 }
                 SettingsSectionDivider()
             }
@@ -305,7 +457,11 @@ internal fun SettingsAndRulesScreen(
                     SettingsActionRow(
                         icon = Icons.Outlined.Schedule,
                         title = "Auto backup schedule",
-                        subtitle = autoBackupFrequency,
+                        subtitle = if (autoBackupFrequency.equals("Off", ignoreCase = true)) {
+                            "Off · Manual backup only"
+                        } else {
+                            "$autoBackupFrequency · Keeps latest 5 local XML snapshots"
+                        },
                         trailingText = "Change",
                         onClick = { showAutoBackupMenu = true }
                     )
@@ -364,6 +520,49 @@ internal fun SettingsAndRulesScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clickable(role = Role.Switch) {
+                            onToggleAutoDeleteOtpAfter24h(!autoDeleteOtpAfter24h)
+                        }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AutoDelete,
+                        contentDescription = null,
+                        tint = if (autoDeleteOtpAfter24h) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(16.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Auto-delete OTPs after 24 hours",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Normal,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Automatically deletes expired OTP SMS older than 24h in the background. Starred messages are kept.",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Normal,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = autoDeleteOtpAfter24h,
+                        onCheckedChange = onToggleAutoDeleteOtpAfter24h,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary
+                        )
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -382,8 +581,9 @@ internal fun SettingsAndRulesScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(Modifier.height(2.dp))
+                        val otpLabel = if (autoDeleteOtpAfter24h) "24h (auto)" else "${otpDays}d"
                         Text(
-                            text = "OTPs ${otpDays}d · Promotions ${promoDays}d · Spam ${spamDays}d (Starred kept)",
+                            text = "OTPs $otpLabel · Promotions ${promoDays}d · Spam ${spamDays}d (Starred kept)",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Normal,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

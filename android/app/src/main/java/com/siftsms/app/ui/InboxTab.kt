@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.MarkEmailRead
 import androidx.compose.material.icons.outlined.MarkEmailUnread
 import androidx.compose.material.icons.outlined.NotificationsOff
@@ -50,8 +51,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,16 +79,40 @@ private val DELIVERY_OTP_HINT_REGEX = Regex(
     RegexOption.IGNORE_CASE
 )
 
+private val QUICK_SEARCH_LINK_REGEX = Regex("(https?://|www\\.)", RegexOption.IGNORE_CASE)
+
+internal enum class QuickSearchFilter(val label: String) {
+    OTP("OTPs"),
+    LINKS("Links"),
+    BILLS("Bills"),
+    STARRED("Starred"),
+    UNREAD("Unread")
+}
+
+internal fun matchesQuickSearchFilter(msg: SmsRecord, filter: QuickSearchFilter): Boolean {
+    return when (filter) {
+        QuickSearchFilter.OTP -> !msg.meta.otpCode.isNullOrBlank()
+        QuickSearchFilter.LINKS -> QUICK_SEARCH_LINK_REGEX.containsMatchIn(msg.body)
+        QuickSearchFilter.BILLS -> msg.meta.reminderType == ReminderType.BILL
+        QuickSearchFilter.STARRED -> msg.meta.starred
+        QuickSearchFilter.UNREAD -> !msg.isOutgoing && !msg.read
+    }
+}
+
 private data class SearchableThreadItem(
     val thread: SmsThreadSummary,
     val previewBody: String,
-    val displayTimestamp: Long
+    val displayTimestamp: Long,
+    val isDraftPreview: Boolean = false
 )
 
 @Composable
 private fun CompactSearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
+    hasActiveQuickFilters: Boolean,
+    showQuickFilters: Boolean,
+    onToggleQuickFiltersBar: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -143,6 +170,18 @@ private fun CompactSearchBar(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+            IconButton(
+                onClick = onToggleQuickFiltersBar,
+                modifier = Modifier.size(26.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.FilterList,
+                    contentDescription = "Search filters",
+                    modifier = Modifier.size(16.dp),
+                    tint = if (hasActiveQuickFilters || showQuickFilters) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
@@ -210,6 +249,8 @@ internal fun InboxTab(
     onSelectFilter: (String) -> Unit,
     unreadOnly: Boolean,
     onToggleUnreadOnly: () -> Unit,
+    activeQuickFilters: Set<QuickSearchFilter>,
+    onToggleQuickFilter: (QuickSearchFilter) -> Unit,
     listState: LazyListState,
     isLoading: Boolean,
     selectedAddresses: Set<String>,
@@ -220,17 +261,18 @@ internal fun InboxTab(
     onCopyOtp: (String) -> Unit
 ) {
     val filters = remember { listOf("ALL", "PERSONAL", "TRANSACTIONS", "PROMOTIONS", "STARRED", "ARCHIVED", "SPAM") }
+    var showQuickFiltersRow by remember { mutableStateOf(false) }
     val searchTerms = remember(query) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) emptyList()
         else trimmed.split(SEARCH_SPLIT_REGEX).filter { it.isNotBlank() }
     }
-    val hasSearch = searchTerms.isNotEmpty()
-    val messagesByThread = remember(allMessages, hasSearch) {
-        if (!hasSearch) emptyMap() else allMessages.groupBy { it.normalizedAddress }
+    val hasSearchOrQuickFilter = searchTerms.isNotEmpty() || activeQuickFilters.isNotEmpty()
+    val messagesByThread = remember(allMessages, hasSearchOrQuickFilter) {
+        if (!hasSearchOrQuickFilter) emptyMap() else allMessages.groupBy { it.normalizedAddress }
     }
 
-    val filtered = remember(threads, messagesByThread, selectedFilter, unreadOnly, searchTerms) {
+    val filtered = remember(threads, messagesByThread, selectedFilter, unreadOnly, searchTerms, activeQuickFilters) {
         threads.mapNotNull { t ->
             val matchTab = when (selectedFilter) {
                 "ALL" -> !t.archived && t.category != SmsCategory.SPAM
@@ -242,20 +284,42 @@ internal fun InboxTab(
             if (!matchTab) return@mapNotNull null
             if (unreadOnly && t.unreadCount == 0) return@mapNotNull null
 
-            if (searchTerms.isEmpty()) {
+            if (!hasSearchOrQuickFilter) {
+                val hasDraft = t.draftText.isNotBlank()
                 return@mapNotNull SearchableThreadItem(
                     thread = t,
-                    previewBody = t.lastMessage.body,
-                    displayTimestamp = t.lastMessage.timestamp
+                    previewBody = if (hasDraft) t.draftText else t.lastMessage.body,
+                    displayTimestamp = t.lastMessage.timestamp,
+                    isDraftPreview = hasDraft
                 )
             }
 
-            val threadMsgs = messagesByThread[t.normalizedAddress] ?: listOf(t.lastMessage)
-            val matchedMsg = threadMsgs
+            val threadMsgs = (messagesByThread[t.normalizedAddress] ?: listOf(t.lastMessage))
                 .sortedByDescending { it.timestamp }
-                .firstOrNull { msg ->
-                    searchTerms.all { term -> msg.body.contains(term, ignoreCase = true) }
+
+            val filterQualified = if (activeQuickFilters.isEmpty()) {
+                threadMsgs
+            } else {
+                threadMsgs.filter { msg ->
+                    activeQuickFilters.all { qf -> matchesQuickSearchFilter(msg, qf) }
                 }
+            }
+            if (activeQuickFilters.isNotEmpty() && filterQualified.isEmpty()) {
+                return@mapNotNull null
+            }
+
+            if (searchTerms.isEmpty()) {
+                val top = filterQualified.first()
+                return@mapNotNull SearchableThreadItem(
+                    thread = t,
+                    previewBody = top.body,
+                    displayTimestamp = top.timestamp
+                )
+            }
+
+            val matchedMsg = filterQualified.firstOrNull { msg ->
+                searchTerms.all { term -> msg.body.contains(term, ignoreCase = true) }
+            }
 
             if (matchedMsg != null) {
                 return@mapNotNull SearchableThreadItem(
@@ -270,10 +334,11 @@ internal fun InboxTab(
                     t.rawAddress.contains(term, ignoreCase = true)
             }
             if (senderMatch) {
+                val top = filterQualified.first()
                 SearchableThreadItem(
                     thread = t,
-                    previewBody = t.lastMessage.body,
-                    displayTimestamp = t.lastMessage.timestamp
+                    previewBody = top.body,
+                    displayTimestamp = top.timestamp
                 )
             } else {
                 null
@@ -296,12 +361,52 @@ internal fun InboxTab(
             CompactSearchBar(
                 query = query,
                 onQueryChange = onQueryChange,
+                hasActiveQuickFilters = activeQuickFilters.isNotEmpty(),
+                showQuickFilters = showQuickFiltersRow,
+                onToggleQuickFiltersBar = { showQuickFiltersRow = !showQuickFiltersRow },
                 modifier = Modifier.weight(1f)
             )
             CompactUnreadToggle(
                 checked = unreadOnly,
                 onToggle = onToggleUnreadOnly
             )
+        }
+
+        if (showQuickFiltersRow || query.isNotEmpty() || activeQuickFilters.isNotEmpty()) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items(QuickSearchFilter.entries) { qf ->
+                    val active = qf in activeQuickFilters
+                    FilterChip(
+                        selected = active,
+                        onClick = { onToggleQuickFilter(qf) },
+                        modifier = Modifier.height(29.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = active,
+                            borderColor = MaterialTheme.colorScheme.outlineVariant,
+                            selectedBorderColor = Color.Transparent
+                        ),
+                        label = {
+                            Text(
+                                text = qf.label,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                                maxLines = 1
+                            )
+                        }
+                    )
+                }
+            }
         }
 
         LazyRow(
@@ -543,6 +648,15 @@ internal fun InboxTab(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        if (item.isDraftPreview) {
+                                            Text(
+                                                text = "Draft: ",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.error,
+                                                maxLines = 1
+                                            )
+                                        }
                                         Text(
                                             text = highlightedBody,
                                             style = MaterialTheme.typography.bodySmall,

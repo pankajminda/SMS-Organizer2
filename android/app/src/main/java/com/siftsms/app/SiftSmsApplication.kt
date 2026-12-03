@@ -1,13 +1,14 @@
 package com.siftsms.app
 
 import android.app.Application
+import com.siftsms.app.data.BatterySaverPolicy
 import com.siftsms.app.data.CleanupPreferences
 import com.siftsms.app.data.SiftDatabase
 import com.siftsms.app.data.SmsRepository
 import com.siftsms.app.engine.SmsMlClassifier
 import com.siftsms.app.telephony.SmsNotificationManager
-import com.siftsms.app.workers.AutoCleanupWorker
-import com.siftsms.app.workers.MlClassificationWorker
+import com.siftsms.app.workers.AutoBackupWorker
+import com.siftsms.app.workers.ProactiveReminderWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -42,8 +43,10 @@ class SiftSmsApplication : Application() {
         // so cold app launch reaches first frame immediately.
         appScope.launch {
             mlClassifier.ensureLoaded()
-            AutoCleanupWorker.scheduleDaily(this@SiftSmsApplication)
-            MlClassificationWorker.schedulePeriodic(this@SiftSmsApplication)
+            val config = cleanupPreferences.getConfig()
+            BatterySaverPolicy.syncBackgroundSchedules(this@SiftSmsApplication, config.batterySaverMode)
+            ProactiveReminderWorker.schedule(this@SiftSmsApplication, config.proactiveReminderAlerts)
+            AutoBackupWorker.schedule(this@SiftSmsApplication, config.autoBackupFrequency)
         }
     }
 }

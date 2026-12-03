@@ -5,6 +5,11 @@ const HOUR = 3600 * 1000;
 const DAY = 24 * HOUR;
 
 export const DEFAULT_CLEANUP_SETTINGS: CleanupSettings = {
+  autoDeleteOtpAfter24h: false,
+  batterySaverMode: true,
+  hideSensitiveOnLockScreen: false,
+  proactiveReminderAlerts: true,
+  autoBackupFrequency: 'Weekly',
   otpRetentionDays: 3,
   promoRetentionDays: 15,
   spamRetentionDays: 7,

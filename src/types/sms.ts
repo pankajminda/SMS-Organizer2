@@ -71,6 +71,10 @@ export interface ParsedOffer {
   body: string;
 }
 
+export type QuickSearchFilter = 'otp' | 'links' | 'bills' | 'starred' | 'unread';
+
+export type AutoBackupFrequency = 'Off' | 'Daily' | 'Weekly' | 'Monthly';
+
 export interface SmsMessage {
   id: string;
   threadId: string;
@@ -83,7 +87,7 @@ export interface SmsMessage {
   starred: boolean;
   simSlot: SimSlot;
   scheduledFor?: number; // If set and > Date.now(), pending scheduled message
-  deliveryStatus?: 'sent' | 'delivered' | 'scheduled';
+  deliveryStatus?: 'sending' | 'sent' | 'delivered' | 'failed' | 'scheduled';
   // On-device parsed metadata
   detectedCategory: SmsCategory;
   otp?: ParsedOtp;
@@ -103,6 +107,8 @@ export interface ThreadMeta {
   blocked: boolean;
   avatarTone: string;
   avatarUrl?: string;
+  draftText?: string;
+  preferredSimSlot?: SimSlot;
 }
 
 export interface SmsThread {
@@ -126,6 +132,11 @@ export interface CustomRule {
 }
 
 export interface CleanupSettings {
+  autoDeleteOtpAfter24h: boolean;
+  batterySaverMode: boolean;
+  hideSensitiveOnLockScreen: boolean;
+  proactiveReminderAlerts: boolean;
+  autoBackupFrequency: AutoBackupFrequency;
   otpRetentionDays: number; // 0 = never, 1 = 24h, 3 = 3 days, 7 = 7 days
   promoRetentionDays: number; // 0 = never, 7, 15, 30
   spamRetentionDays: number; // 0 = never, 1, 7

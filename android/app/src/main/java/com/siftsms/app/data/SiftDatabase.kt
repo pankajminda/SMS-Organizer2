@@ -10,6 +10,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 class SiftConverters {
@@ -39,6 +41,12 @@ interface ThreadMetaDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(meta: ThreadMetaEntity)
+
+    @Query("UPDATE thread_meta SET draftText = :draftText WHERE normalizedAddress = :normalized")
+    suspend fun updateDraft(normalized: String, draftText: String): Int
+
+    @Query("UPDATE thread_meta SET preferredSimId = :simId WHERE normalizedAddress = :normalized")
+    suspend fun updatePreferredSim(normalized: String, simId: Int): Int
 }
 
 @Dao
@@ -105,7 +113,7 @@ interface ScheduledSmsDao {
         ParsedSmsMetaEntity::class,
         ScheduledSmsEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 @TypeConverters(SiftConverters::class)
@@ -116,6 +124,13 @@ abstract class SiftDatabase : RoomDatabase() {
     abstract fun scheduledSmsDao(): ScheduledSmsDao
 
     companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE thread_meta ADD COLUMN draftText TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE thread_meta ADD COLUMN preferredSimId INTEGER NOT NULL DEFAULT -1")
+            }
+        }
+
         @Volatile
         private var instance: SiftDatabase? = null
 
@@ -125,7 +140,10 @@ abstract class SiftDatabase : RoomDatabase() {
                     context.applicationContext,
                     SiftDatabase::class.java,
                     "sift_sms.db"
-                ).build().also { instance = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { instance = it }
             }
         }
     }

@@ -1,6 +1,9 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  BatteryLow,
+  BellRing,
   Download,
+  Lock,
   Moon,
   Plus,
   RotateCcw,
@@ -8,10 +11,18 @@ import {
   SlidersHorizontal,
   Smartphone,
   Sun,
+  Timer,
   Trash2,
   Upload,
 } from 'lucide-react';
-import { CleanupSettings, CustomRule, SmsCategory, SmsMessage, ThreadMeta } from '../types/sms';
+import {
+  AutoBackupFrequency,
+  CleanupSettings,
+  CustomRule,
+  SmsCategory,
+  SmsMessage,
+  ThreadMeta,
+} from '../types/sms';
 
 interface SettingsAndRulesProps {
   messages: SmsMessage[];
@@ -30,6 +41,8 @@ interface SettingsAndRulesProps {
   onResetDemoData: () => void;
   darkMode: boolean;
   onToggleDarkMode: () => void;
+  batteryLevelPercent?: number | null;
+  isBatterySaverActive?: boolean;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -51,6 +64,8 @@ export const SettingsAndRules: React.FC<SettingsAndRulesProps> = ({
   onResetDemoData,
   darkMode,
   onToggleDarkMode,
+  batteryLevelPercent = null,
+  isBatterySaverActive = false,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [ruleName, setRuleName] = useState('');
@@ -65,10 +80,12 @@ export const SettingsAndRules: React.FC<SettingsAndRulesProps> = ({
     let oldPromos = 0;
     let oldSpam = 0;
 
+    const effectiveOtpDays = settings.autoDeleteOtpAfter24h ? 1 : settings.otpRetentionDays;
+
     for (const m of messages) {
       if (m.starred) continue;
       const ageMs = now - m.timestamp;
-      if (settings.otpRetentionDays > 0 && m.otp && ageMs > settings.otpRetentionDays * DAY_MS) {
+      if (effectiveOtpDays > 0 && m.otp && ageMs >= effectiveOtpDays * DAY_MS) {
         expiredOtps++;
       } else if (
         settings.promoRetentionDays > 0 &&
@@ -199,9 +216,179 @@ export const SettingsAndRules: React.FC<SettingsAndRulesProps> = ({
               <span>Reset sample inbox</span>
             </button>
           </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#E0E2E0]/60 dark:border-[#3C4043]/50">
+            <div>
+              <div className="text-sm font-normal text-[#1F1F1F] dark:text-[#E3E3E3]">
+                Auto backup schedule
+              </div>
+              <p className="text-xs font-normal text-[#5F6368] dark:text-[#9AA0A6]">
+                Keeps up to 5 rotating local XML snapshots automatically.
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {(['Off', 'Daily', 'Weekly', 'Monthly'] as AutoBackupFrequency[]).map((freq) => (
+                <button
+                  key={freq}
+                  type="button"
+                  onClick={() => onUpdateSettings({ autoBackupFrequency: freq })}
+                  className={`h-8 px-3 rounded-lg text-xs font-medium border transition-colors ${
+                    settings.autoBackupFrequency === freq
+                      ? 'bg-[#D3E3FD] text-[#041E49] border-transparent dark:bg-[#0842A0] dark:text-[#D3E3FD]'
+                      : 'bg-white dark:bg-[#131314] text-[#5F6368] dark:text-[#9AA0A6] border-[#E0E2E0] dark:border-[#3C4043] hover:bg-[#F1F3F4] dark:hover:bg-[#282A2C]'
+                  }`}
+                >
+                  {freq}
+                </button>
+              ))}
+            </div>
+          </div>
         </section>
 
-        {/* Section 2: Auto-Cleanup */}
+        {/* Section 1.5: Notifications & Privacy */}
+        <section className="px-4 sm:px-6 py-5 space-y-3">
+          <div className="text-xs font-medium text-[#1A73E8] dark:text-[#8AB4F8]">
+            Notifications &amp; Privacy
+          </div>
+
+          <div
+            onClick={() =>
+              onUpdateSettings({ hideSensitiveOnLockScreen: !settings.hideSensitiveOnLockScreen })
+            }
+            className="flex items-center justify-between gap-4 p-3.5 rounded-xl bg-[#F6F8FC] dark:bg-[#1E1F20] border border-[#E0E2E0]/80 dark:border-[#3C4043]/80 cursor-pointer hover:bg-[#EDF2FA] dark:hover:bg-[#282A2C] transition-colors"
+          >
+            <div className="flex items-start gap-3 min-w-0">
+              <Lock className="w-4 h-4 mt-0.5 shrink-0 text-[#1A73E8] dark:text-[#8AB4F8]" />
+              <div className="min-w-0">
+                <div className="text-sm font-normal text-[#1F1F1F] dark:text-[#E3E3E3]">
+                  Hide OTP &amp; bank details on lock screen
+                </div>
+                <p className="text-xs font-normal text-[#5F6368] dark:text-[#9AA0A6] mt-0.5 leading-relaxed">
+                  Redacts OTP codes and financial alerts until the device is unlocked.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.hideSensitiveOnLockScreen}
+              aria-label="Hide OTP and bank details on lock screen"
+              onClick={(e) => {
+                e.stopPropagation();
+                onUpdateSettings({
+                  hideSensitiveOnLockScreen: !settings.hideSensitiveOnLockScreen,
+                });
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1A73E8] ${
+                settings.hideSensitiveOnLockScreen
+                  ? 'bg-[#1A73E8] dark:bg-[#8AB4F8]'
+                  : 'bg-[#DADCE0] dark:bg-[#5F6368]'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white dark:bg-[#131314] shadow-sm transition-transform ${
+                  settings.hideSensitiveOnLockScreen ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div
+            onClick={() =>
+              onUpdateSettings({ proactiveReminderAlerts: !settings.proactiveReminderAlerts })
+            }
+            className="flex items-center justify-between gap-4 p-3.5 rounded-xl bg-[#F6F8FC] dark:bg-[#1E1F20] border border-[#E0E2E0]/80 dark:border-[#3C4043]/80 cursor-pointer hover:bg-[#EDF2FA] dark:hover:bg-[#282A2C] transition-colors"
+          >
+            <div className="flex items-start gap-3 min-w-0">
+              <BellRing className="w-4 h-4 mt-0.5 shrink-0 text-[#1A73E8] dark:text-[#8AB4F8]" />
+              <div className="min-w-0">
+                <div className="text-sm font-normal text-[#1F1F1F] dark:text-[#E3E3E3]">
+                  Upcoming bill &amp; travel alerts
+                </div>
+                <p className="text-xs font-normal text-[#5F6368] dark:text-[#9AA0A6] mt-0.5 leading-relaxed">
+                  Posts proactive alerts when unpaid bills, flights, trains, or deliveries are due today or tomorrow.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.proactiveReminderAlerts}
+              aria-label="Upcoming bill and travel alerts"
+              onClick={(e) => {
+                e.stopPropagation();
+                onUpdateSettings({
+                  proactiveReminderAlerts: !settings.proactiveReminderAlerts,
+                });
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1A73E8] ${
+                settings.proactiveReminderAlerts
+                  ? 'bg-[#1A73E8] dark:bg-[#8AB4F8]'
+                  : 'bg-[#DADCE0] dark:bg-[#5F6368]'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white dark:bg-[#131314] shadow-sm transition-transform ${
+                  settings.proactiveReminderAlerts ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+        </section>
+
+        {/* Section 2: Power & Background Sync */}
+        <section className="px-4 sm:px-6 py-5 space-y-3">
+          <div className="text-xs font-medium text-[#1A73E8] dark:text-[#8AB4F8]">
+            Power &amp; Background Sync
+          </div>
+          <div
+            onClick={() => onUpdateSettings({ batterySaverMode: !settings.batterySaverMode })}
+            className="flex items-center justify-between gap-4 p-3.5 rounded-xl bg-[#F6F8FC] dark:bg-[#1E1F20] border border-[#E0E2E0]/80 dark:border-[#3C4043]/80 cursor-pointer hover:bg-[#EDF2FA] dark:hover:bg-[#282A2C] transition-colors"
+          >
+            <div className="flex items-start gap-3 min-w-0">
+              <BatteryLow className="w-4 h-4 mt-0.5 shrink-0 text-[#1A73E8] dark:text-[#8AB4F8]" />
+              <div className="min-w-0">
+                <div className="text-sm font-normal text-[#1F1F1F] dark:text-[#E3E3E3]">
+                  Battery-saving mode
+                </div>
+                <p
+                  className={`text-xs font-normal mt-0.5 leading-relaxed ${
+                    isBatterySaverActive
+                      ? 'text-[#1A73E8] dark:text-[#8AB4F8]'
+                      : 'text-[#5F6368] dark:text-[#9AA0A6]'
+                  }`}
+                >
+                  {isBatterySaverActive && batteryLevelPercent !== null
+                    ? `Active (${batteryLevelPercent}% battery) · Background sync reduced for Promotions & Spam. Personal, Transactions, and OTPs stay real-time.`
+                    : 'Reduces background sync frequency for Promotions & Spam when device battery is below 20%. Personal, Transactions, and OTPs stay real-time.'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.batterySaverMode}
+              aria-label="Battery-saving mode"
+              onClick={(e) => {
+                e.stopPropagation();
+                onUpdateSettings({ batterySaverMode: !settings.batterySaverMode });
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1A73E8] ${
+                settings.batterySaverMode
+                  ? 'bg-[#1A73E8] dark:bg-[#8AB4F8]'
+                  : 'bg-[#DADCE0] dark:bg-[#5F6368]'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white dark:bg-[#131314] shadow-sm transition-transform ${
+                  settings.batterySaverMode ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+        </section>
+
+        {/* Section 3: Auto-Cleanup */}
         <section className="px-4 sm:px-6 py-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -222,6 +409,47 @@ export const SettingsAndRules: React.FC<SettingsAndRulesProps> = ({
             </button>
           </div>
 
+          {/* Opt-in automatic 24h OTP deletion toggle */}
+          <div
+            onClick={() =>
+              onUpdateSettings({ autoDeleteOtpAfter24h: !settings.autoDeleteOtpAfter24h })
+            }
+            className="flex items-center justify-between gap-4 p-3.5 rounded-xl bg-[#F6F8FC] dark:bg-[#1E1F20] border border-[#E0E2E0]/80 dark:border-[#3C4043]/80 cursor-pointer hover:bg-[#EDF2FA] dark:hover:bg-[#282A2C] transition-colors"
+          >
+            <div className="flex items-start gap-3 min-w-0">
+              <Timer className="w-4 h-4 mt-0.5 shrink-0 text-[#1A73E8] dark:text-[#8AB4F8]" />
+              <div className="min-w-0">
+                <div className="text-sm font-normal text-[#1F1F1F] dark:text-[#E3E3E3]">
+                  Auto-delete OTPs after 24 hours
+                </div>
+                <p className="text-xs font-normal text-[#5F6368] dark:text-[#9AA0A6] mt-0.5 leading-relaxed">
+                  Automatically deletes expired OTP SMS older than 24h in the background. Starred messages are kept.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.autoDeleteOtpAfter24h}
+              aria-label="Auto-delete OTPs after 24 hours"
+              onClick={(e) => {
+                e.stopPropagation();
+                onUpdateSettings({ autoDeleteOtpAfter24h: !settings.autoDeleteOtpAfter24h });
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1A73E8] ${
+                settings.autoDeleteOtpAfter24h
+                  ? 'bg-[#1A73E8] dark:bg-[#8AB4F8]'
+                  : 'bg-[#DADCE0] dark:bg-[#5F6368]'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white dark:bg-[#131314] shadow-sm transition-transform ${
+                  settings.autoDeleteOtpAfter24h ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="space-y-1">
               <label
@@ -232,9 +460,10 @@ export const SettingsAndRules: React.FC<SettingsAndRulesProps> = ({
               </label>
               <select
                 id="otp-retention"
-                value={settings.otpRetentionDays}
+                value={settings.autoDeleteOtpAfter24h ? 1 : settings.otpRetentionDays}
+                disabled={settings.autoDeleteOtpAfter24h}
                 onChange={(e) => onUpdateSettings({ otpRetentionDays: Number(e.target.value) })}
-                className="w-full h-10 px-3 rounded-lg bg-[#F6F8FC] dark:bg-[#1E1F20] border border-[#E0E2E0] dark:border-[#3C4043] text-sm font-normal text-[#1F1F1F] dark:text-[#E3E3E3]"
+                className="w-full h-10 px-3 rounded-lg bg-[#F6F8FC] dark:bg-[#1E1F20] border border-[#E0E2E0] dark:border-[#3C4043] text-sm font-normal text-[#1F1F1F] dark:text-[#E3E3E3] disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <option value={1}>24 hours</option>
                 <option value={3}>3 days</option>
@@ -242,7 +471,9 @@ export const SettingsAndRules: React.FC<SettingsAndRulesProps> = ({
                 <option value={0}>Never</option>
               </select>
               <div className="text-[11px] text-[#5F6368] dark:text-[#9AA0A6] tabular-nums">
-                {cleanupCandidates.expiredOtps} ready to clean
+                {settings.autoDeleteOtpAfter24h
+                  ? 'Auto-cleaning after 24h'
+                  : `${cleanupCandidates.expiredOtps} ready to clean`}
               </div>
             </div>
 

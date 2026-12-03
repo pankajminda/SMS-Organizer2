@@ -538,7 +538,7 @@ export function classifySmsMessage(
     starred?: boolean;
     simSlot?: SimSlot;
     scheduledFor?: number;
-    deliveryStatus?: 'sent' | 'delivered' | 'scheduled';
+    deliveryStatus?: SmsMessage['deliveryStatus'];
   },
   customRules: CustomRule[] = [],
   options: {

@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Telephony
 import com.siftsms.app.SiftSmsApplication
+import com.siftsms.app.data.BatterySaverPolicy
 import com.siftsms.app.data.SmsCategory
 import com.siftsms.app.engine.SmsIntelligenceEngine
 import kotlinx.coroutines.CoroutineScope
@@ -35,6 +36,11 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                 val app = context.applicationContext as SiftSmsApplication
                 val repo = app.repository
                 val rules = repo.getEnabledRules()
+                val config = app.cleanupPreferences.getConfig()
+                val throttleNonUrgent = BatterySaverPolicy.shouldThrottleNonUrgent(
+                    context = context,
+                    batterySaverEnabled = config.batterySaverMode
+                )
 
                 for ((address, parts) in grouped) {
                     val fullBody = parts.joinToString(separator = "") { it.displayMessageBody.orEmpty() }
@@ -60,9 +66,9 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                     )
                     val smsId = insertedUri?.lastPathSegment?.toLongOrNull() ?: timestamp
 
-                    // 2. Run on-device ML intelligence (sender identity + keyword scoring + historical interactions)
+                    // 2. Run on-device intelligence (skip heavy historical profile scan during low-battery throttling)
                     val contactName = repo.resolveContactName(address)
-                    val interaction = repo.buildSingleSenderInteractionProfile(address)
+                    val interaction = if (throttleNonUrgent) null else repo.buildSingleSenderInteractionProfile(address)
                     val parsed = SmsIntelligenceEngine.analyze(
                         smsId = smsId,
                         address = address,
@@ -78,13 +84,16 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                     // 3. Persist extracted metadata in Room
                     repo.saveParsedMetadata(parsed)
 
-                    // 4. Respect blocked/muted threads and spam silently
+                    // 4. Respect blocked/muted threads, spam, and low-battery deferral for non-urgent Promotions
                     val threadMeta = repo.getThreadMeta(address)
                     val isBlocked = threadMeta?.blocked == true
                     val isMuted = threadMeta?.muted == true
                     val effectiveCategory = threadMeta?.categoryOverride ?: parsed.category
+                    val deferNotificationForBattery = throttleNonUrgent &&
+                        parsed.otp == null &&
+                        BatterySaverPolicy.isNonUrgentCategory(effectiveCategory)
 
-                    if (!isBlocked && !isMuted && effectiveCategory != SmsCategory.SPAM) {
+                    if (!isBlocked && !isMuted && effectiveCategory != SmsCategory.SPAM && !deferNotificationForBattery) {
                         SmsNotificationManager.showIncomingSmsNotification(
                             context = context,
                             smsId = smsId,
@@ -94,7 +103,8 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                             category = effectiveCategory,
                             otpCode = parsed.otp?.code,
                             meta = parsed.metaEntity,
-                            subscriptionId = subId
+                            subscriptionId = subId,
+                            hideSensitiveOnLockScreen = config.hideSensitiveOnLockScreen
                         )
                     }
                 }

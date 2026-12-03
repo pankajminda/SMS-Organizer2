@@ -35,7 +35,7 @@ enum class SenderKind {
 object SmsIntelligenceEngine {
 
     /** Increment whenever classification/extraction logic improves so cached Room rows auto-reparse once. */
-    const val PARSER_VERSION = 10
+    const val PARSER_VERSION = 11
 
     private val bankPatterns = listOf(
         Regex("HDFC", RegexOption.IGNORE_CASE) to "HDFC Bank",
@@ -232,7 +232,15 @@ object SmsIntelligenceEngine {
     private val trainDateRegex = Regex("(\\d{1,2}[-\\s](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec))", RegexOption.IGNORE_CASE)
 
     private val billTriggerRegex = Regex("\\b(bill|statement|electricity|broadband|postpaid|credit\\s+card|broking\\s+debit|emi|premium)\\b", RegexOption.IGNORE_CASE)
-    private val billDueContextRegex = Regex("\\b(due|pay\\s+by|last\\s+date|due\\s+date|clear\\s+your\\s+outstanding)\\b", RegexOption.IGNORE_CASE)
+    private val billDueContextRegex = Regex("\\b(due|pay\\s+by|last\\s+date|due\\s+date|clear\\s+your\\s+outstanding|payable)\\b", RegexOption.IGNORE_CASE)
+    private val billAlreadyPaidRegex = Regex(
+        "\\b(thank\\s+you\\s+for\\s+(?:your\\s+)?(?:the\\s+)?payment|payment\\s+(?:of\\s+[^\\n]{0,24}\\s+)?(?:received|successful|credited|processed|confirmed)|bill\\s+(?:has\\s+been\\s+)?paid|successfully\\s+paid|has\\s+been\\s+paid|paid\\s+successfully|auto-?debited\\s+successfully|received\\s+towards\\s+your)\\b",
+        RegexOption.IGNORE_CASE
+    )
+    private val billDueAmountRegex = Regex(
+        "(?:total\\s+(?:amount\\s+)?due|amount\\s+(?:due|payable)|bill\\s+(?:amount|of)|outstanding(?:\\s+amount)?|min(?:imum)?\\s+due|emi\\s+of|premium\\s+of|pay)\\s*(?:is|of)?[:\\s-]*(?:₹|Rs\\.?|INR|\\$|USD|€|EUR|£|GBP)\\s*([0-9][0-9,]*(?:\\.\\d{1,2})?)",
+        RegexOption.IGNORE_CASE
+    )
     private val billDueDateRegex = Regex("(?:due(?:\\s+date|\\s+by)?|pay\\s+by)[:\\s]*(\\d{1,2}[-\\s](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:[-\\s]\\d{2,4})?)", RegexOption.IGNORE_CASE)
 
     private val deliveryTriggerRegex = Regex("\\b(out\\s+for\\s+delivery|arriving\\s+today|dispatched|shipped|shipment\\s+containing|parcel\\s+confirmation|pickup\\s+reminder|return\\s+pick\\s*up)\\b", RegexOption.IGNORE_CASE)
@@ -695,10 +703,15 @@ object SmsIntelligenceEngine {
                     remRef = trainPnrRegex.find(body)?.groupValues?.get(1)?.let { "PNR $it" }
                     remDueDate = trainDateRegex.find(body)?.groupValues?.get(1) ?: "Upcoming"
                 }
-                billTriggerRegex.containsMatchIn(body) && billDueContextRegex.containsMatchIn(body) -> {
+                billTriggerRegex.containsMatchIn(body) &&
+                    billDueContextRegex.containsMatchIn(body) &&
+                    !billAlreadyPaidRegex.containsMatchIn(body) -> {
                     remType = ReminderType.BILL
                     remTitle = "$displayName Payment Due"
-                    remAmount = amountRegex.find(body)?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull()
+                    remAmount = (billDueAmountRegex.find(body)?.groupValues?.get(1)
+                        ?: amountRegex.find(body)?.groupValues?.get(1))
+                        ?.replace(",", "")
+                        ?.toDoubleOrNull()
                     remDueDate = billDueDateRegex.find(body)?.groupValues?.get(1) ?: "Due soon"
                 }
                 deliveryTriggerRegex.containsMatchIn(body) -> {

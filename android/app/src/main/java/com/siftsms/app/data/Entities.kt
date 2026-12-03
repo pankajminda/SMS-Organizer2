@@ -18,6 +18,14 @@ enum class ReminderType {
     APPOINTMENT
 }
 
+enum class SmsDeliveryStatus {
+    NONE,
+    SENDING,
+    SENT,
+    DELIVERED,
+    FAILED
+}
+
 @Entity(tableName = "thread_meta")
 data class ThreadMetaEntity(
     @PrimaryKey val normalizedAddress: String,
@@ -27,7 +35,9 @@ data class ThreadMetaEntity(
     val pinned: Boolean = false,
     val archived: Boolean = false,
     val muted: Boolean = false,
-    val blocked: Boolean = false
+    val blocked: Boolean = false,
+    val draftText: String = "",
+    val preferredSimId: Int = -1
 )
 
 @Entity(tableName = "custom_rules")
@@ -95,7 +105,8 @@ data class SmsRecord(
     val isOutgoing: Boolean,
     val read: Boolean,
     val subscriptionId: Int,
-    val meta: ParsedSmsMetaEntity
+    val meta: ParsedSmsMetaEntity,
+    val deliveryStatus: SmsDeliveryStatus = SmsDeliveryStatus.NONE
 )
 
 data class SmsThreadSummary(
@@ -111,5 +122,7 @@ data class SmsThreadSummary(
     val muted: Boolean,
     val blocked: Boolean,
     val latestOtpCode: String?,
-    val photoUri: String? = null
+    val photoUri: String? = null,
+    val draftText: String = "",
+    val preferredSimId: Int = -1
 )

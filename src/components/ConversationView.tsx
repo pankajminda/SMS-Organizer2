@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
+  AlertTriangle,
   Archive,
   ArrowLeft,
   Bell,
@@ -10,14 +12,18 @@ import {
   Clock,
   Copy,
   CreditCard,
+  ExternalLink,
   Mail,
   MoreVertical,
   Package,
+  Phone,
   Pin,
   Plane,
   Scissors,
   Send,
+  ShieldAlert,
   ShieldBan,
+  Smartphone,
   Star,
   Tag,
   Train,
@@ -25,6 +31,11 @@ import {
   X,
 } from 'lucide-react';
 import { CleanupSettings, SimSlot, SmsCategory, SmsMessage, SmsThread } from '../types/sms';
+import {
+  assessMessageSafety,
+  extractInteractiveSpans,
+  LinkSafetyReport,
+} from '../utils/linkSafety';
 import { formatCurrency } from '../utils/smsParser';
 import { PartialCopyModal } from './PartialCopyModal';
 
@@ -33,6 +44,9 @@ interface ConversationViewProps {
   settings: CleanupSettings;
   onBack: () => void;
   onSendMessage: (threadId: string, body: string, simSlot: SimSlot, scheduledFor?: number) => void;
+  onSaveDraft: (threadId: string, draftText: string) => void;
+  onSavePreferredSim: (threadId: string, simSlot: SimSlot) => void;
+  onRetryFailedMessage: (messageId: string) => void;
   onSendScheduledNow: (messageId: string) => void;
   onCancelScheduled: (messageId: string) => void;
   onToggleStarMessage: (messageId: string) => void;
@@ -74,6 +88,9 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   settings,
   onBack,
   onSendMessage,
+  onSaveDraft,
+  onSavePreferredSim,
+  onRetryFailedMessage,
   onSendScheduledNow,
   onCancelScheduled,
   onToggleStarMessage,
@@ -89,17 +106,22 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
   onMarkReminderDone,
   completedReminderIds,
 }) => {
-  const [draft, setDraft] = useState('');
-  const [simSlot, setSimSlot] = useState<SimSlot>(settings.defaultSim);
+  const [draft, setDraft] = useState(thread?.meta.draftText || '');
+  const [simSlot, setSimSlot] = useState<SimSlot>(
+    thread?.meta.preferredSimSlot || settings.defaultSim
+  );
   const [menuOpen, setMenuOpen] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [scheduledDateTime, setScheduledDateTime] = useState('');
   const [partialCopyMsg, setPartialCopyMsg] = useState<SmsMessage | null>(null);
+  const [pendingLinkReport, setPendingLinkReport] = useState<LinkSafetyReport | null>(null);
+  const [pendingPhone, setPendingPhone] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    setSimSlot(settings.defaultSim);
-  }, [settings.defaultSim]);
+    setDraft(thread?.meta.draftText || '');
+    setSimSlot(thread?.meta.preferredSimSlot || settings.defaultSim);
+  }, [thread?.meta.threadId, settings.defaultSim]);
 
   useEffect(() => {
     setMenuOpen(false);
@@ -318,6 +340,97 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
             new Date(prev.timestamp).toDateString() !== new Date(msg.timestamp).toDateString();
           const isOutgoing = msg.direction === 'outgoing';
 
+          const safety = assessMessageSafety(msg.body, msg.senderId, isOutgoing);
+          const spans = extractInteractiveSpans(msg.body);
+          const unsafeUrlMap = new Map<string, LinkSafetyReport>();
+          for (const link of safety.links) {
+            if (link.riskLevel !== 'safe') {
+              unsafeUrlMap.set(link.rawUrl, link);
+              unsafeUrlMap.set(link.normalizedUrl, link);
+            }
+          }
+
+          const renderInteractiveBody = () => {
+            if (spans.length === 0) return msg.body;
+            const nodes: React.ReactNode[] = [];
+            let cursor = 0;
+            spans.forEach((span, spanIdx) => {
+              if (span.start > cursor) {
+                nodes.push(
+                  <React.Fragment key={`t-${spanIdx}`}>
+                    {msg.body.slice(cursor, span.start)}
+                  </React.Fragment>
+                );
+              }
+              if (span.kind === 'url') {
+                const flaggedReport = unsafeUrlMap.get(span.displayText) || unsafeUrlMap.get(span.normalizedTarget);
+                if (flaggedReport) {
+                  nodes.push(
+                    <button
+                      key={`u-${spanIdx}`}
+                      type="button"
+                      onClick={() => setPendingLinkReport(flaggedReport)}
+                      className={`inline underline underline-offset-2 font-medium break-all text-left cursor-pointer ${
+                        isOutgoing
+                          ? 'text-white'
+                          : flaggedReport.riskLevel === 'high_risk'
+                            ? 'text-rose-600 dark:text-rose-400 hover:text-rose-700'
+                            : 'text-amber-700 dark:text-amber-400 hover:text-amber-800'
+                      }`}
+                    >
+                      {span.displayText}
+                    </button>
+                  );
+                } else {
+                  const safeHref =
+                    span.normalizedTarget.startsWith('https://') ||
+                    span.normalizedTarget.startsWith('http://')
+                      ? span.normalizedTarget
+                      : undefined;
+                  nodes.push(
+                    safeHref ? (
+                      <a
+                        key={`u-${spanIdx}`}
+                        href={safeHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={`underline underline-offset-2 font-medium break-all ${
+                          isOutgoing
+                            ? 'text-white hover:text-blue-100'
+                            : 'text-[#1A73E8] dark:text-[#8AB4F8] hover:opacity-80'
+                        }`}
+                      >
+                        {span.displayText}
+                      </a>
+                    ) : (
+                      <React.Fragment key={`u-${spanIdx}`}>{span.displayText}</React.Fragment>
+                    )
+                  );
+                }
+              } else {
+                nodes.push(
+                  <button
+                    key={`p-${spanIdx}`}
+                    type="button"
+                    onClick={() => setPendingPhone(span.normalizedTarget)}
+                    className={`inline underline underline-offset-2 cursor-pointer ${
+                      isOutgoing
+                        ? 'text-white hover:text-blue-100'
+                        : 'text-[#1A73E8] dark:text-[#8AB4F8] hover:opacity-80'
+                    }`}
+                  >
+                    {span.displayText}
+                  </button>
+                );
+              }
+              cursor = span.end;
+            });
+            if (cursor < msg.body.length) {
+              nodes.push(<React.Fragment key="t-tail">{msg.body.slice(cursor)}</React.Fragment>);
+            }
+            return nodes;
+          };
+
           return (
             <React.Fragment key={msg.id}>
               {showDayDivider && (
@@ -338,7 +451,35 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                       : 'bg-white dark:bg-[#141D27] text-slate-800 dark:text-slate-100 border border-slate-200/80 dark:border-slate-800 rounded-bl-md'
                   }`}
                 >
-                  <p className="whitespace-pre-wrap break-words">{msg.body}</p>
+                  {!isOutgoing && safety.riskLevel !== 'safe' && (
+                    <div
+                      className={`mb-2.5 px-2.5 py-2 rounded-xl flex items-start gap-2 text-xs ${
+                        safety.riskLevel === 'high_risk'
+                          ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-800 dark:text-rose-200 border border-rose-200/70 dark:border-rose-800/60'
+                          : 'bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 border border-amber-200/70 dark:border-amber-800/60'
+                      }`}
+                    >
+                      {safety.riskLevel === 'high_risk' ? (
+                        <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                      ) : (
+                        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-semibold leading-snug">
+                          {safety.riskLevel === 'high_risk'
+                            ? 'Suspicious link / scam detected'
+                            : 'Unverified link — inspect before opening'}
+                        </div>
+                        {safety.reasons[0] && (
+                          <div className="text-[11px] opacity-90 mt-0.5 leading-snug">
+                            {safety.reasons[0]}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  <p className="whitespace-pre-wrap break-words">{renderInteractiveBody()}</p>
 
                   {/* Extracted OTP Action Bar */}
                   {msg.otp && (
@@ -477,9 +618,22 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                   <span className="tabular-nums">{formatBubbleTime(msg.timestamp)}</span>
                   <span aria-hidden="true">·</span>
                   <span>SIM {msg.simSlot}</span>
-                  {isOutgoing && (
-                    <CheckCheck className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                  )}
+                  {isOutgoing && msg.deliveryStatus === 'failed' ? (
+                    <button
+                      type="button"
+                      onClick={() => onRetryFailedMessage(msg.id)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 font-medium hover:underline"
+                    >
+                      <AlertCircle className="w-3 h-3" />
+                      <span>Failed · Retry</span>
+                    </button>
+                  ) : isOutgoing && msg.deliveryStatus === 'sending' ? (
+                    <Clock className="w-3.5 h-3.5 text-slate-400" aria-label="Sending" />
+                  ) : isOutgoing && msg.deliveryStatus === 'sent' ? (
+                    <Check className="w-3.5 h-3.5 text-slate-400" aria-label="Sent" />
+                  ) : isOutgoing ? (
+                    <CheckCheck className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" aria-label="Delivered" />
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => setPartialCopyMsg(msg)}
@@ -553,7 +707,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
       </div>
 
       {/* Composer Footer */}
-      <div className="bg-white dark:bg-[#0F161E] border-t border-slate-200 dark:border-slate-800 px-3 sm:px-5 py-3 space-y-2.5 shrink-0">
+      <div className="bg-white dark:bg-[#131314] border-t border-[#E0E2E0]/80 dark:border-[#3C4043]/80 px-3 sm:px-5 py-2.5 space-y-2 shrink-0">
         {/* Quick Reply Bar for Personal Conversations */}
         {thread.category === 'personal' && !thread.meta.blocked && (
           <div className="flex items-center gap-2 overflow-x-auto sift-scroll pb-0.5">
@@ -562,7 +716,7 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
                 key={reply}
                 type="button"
                 onClick={() => onSendMessage(thread.meta.threadId, reply, simSlot)}
-                className="min-h-[34px] px-3 rounded-xl text-xs font-medium bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-blue-950/60 hover:text-blue-700 dark:hover:text-blue-300 transition-colors whitespace-nowrap shrink-0"
+                className="min-h-[32px] px-3 rounded-full text-xs font-normal bg-[#F6F8FC] dark:bg-[#1E1F20] border border-[#E0E2E0] dark:border-[#3C4043] text-[#1F1F1F] dark:text-[#E3E3E3] hover:bg-[#EAF1FB] dark:hover:bg-[#0842A0]/35 hover:border-[#1A73E8]/40 transition-colors whitespace-nowrap shrink-0"
               >
                 {reply}
               </button>
@@ -570,50 +724,58 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           </div>
         )}
 
-        {/* Schedule Send Popover */}
+        {/* Schedule Send Tray */}
         {scheduleOpen && (
-          <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
+          <div className="p-3 rounded-2xl bg-[#F6F8FC] dark:bg-[#1E1F20] border border-[#E0E2E0] dark:border-[#3C4043] space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                Schedule SMS delivery
+              <span className="text-xs font-medium text-[#1F1F1F] dark:text-[#E3E3E3]">
+                Schedule delivery
               </span>
               <button
                 type="button"
                 onClick={() => setScheduleOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                className="text-xs font-medium text-[#1A73E8] dark:text-[#8AB4F8]"
               >
-                <X className="w-4 h-4" />
+                Dismiss
               </button>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 disabled={!draft.trim()}
-                onClick={() => handleSchedulePreset(60 * 60 * 1000)}
-                className="min-h-[36px] px-3 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-600 disabled:opacity-40"
+                onClick={() => handleSchedulePreset(30 * 60 * 1000)}
+                className="h-8 px-3 rounded-lg text-xs font-medium bg-white dark:bg-[#131314] border border-[#E0E2E0] dark:border-[#3C4043] text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[#1A73E8] disabled:opacity-40 whitespace-nowrap"
               >
-                In 1 hour
+                In 30m
+              </button>
+              <button
+                type="button"
+                disabled={!draft.trim()}
+                onClick={() => handleSchedulePreset(60 * 60 * 1000)}
+                className="h-8 px-3 rounded-lg text-xs font-medium bg-white dark:bg-[#131314] border border-[#E0E2E0] dark:border-[#3C4043] text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[#1A73E8] disabled:opacity-40 whitespace-nowrap"
+              >
+                In 1 hr
               </button>
               <button
                 type="button"
                 disabled={!draft.trim()}
                 onClick={() => handleSchedulePreset(24 * 60 * 60 * 1000)}
-                className="min-h-[36px] px-3 rounded-lg text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-600 disabled:opacity-40"
+                className="h-8 px-3 rounded-lg text-xs font-medium bg-white dark:bg-[#131314] border border-[#E0E2E0] dark:border-[#3C4043] text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[#1A73E8] disabled:opacity-40 whitespace-nowrap"
               >
-                Tomorrow same time
+                Tomorrow
               </button>
               <div className="flex items-center gap-2 flex-1 min-w-[200px]">
                 <input
                   type="datetime-local"
                   value={scheduledDateTime}
                   onChange={(e) => setScheduledDateTime(e.target.value)}
-                  className="h-9 px-2.5 rounded-lg text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 flex-1"
+                  className="h-8 px-2.5 rounded-lg text-xs bg-white dark:bg-[#131314] border border-[#E0E2E0] dark:border-[#3C4043] text-[#1F1F1F] dark:text-[#E3E3E3] flex-1"
                 />
                 <button
                   type="button"
                   disabled={!draft.trim() || !scheduledDateTime}
                   onClick={handleCustomSchedule}
-                  className="h-9 px-3 rounded-lg text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 whitespace-nowrap"
+                  className="h-8 px-3 rounded-lg text-xs font-medium bg-[#1A73E8] dark:bg-[#8AB4F8] text-white dark:text-[#041E49] disabled:opacity-40 whitespace-nowrap"
                 >
                   Schedule
                 </button>
@@ -624,63 +786,84 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
 
         {thread.meta.blocked ? (
           <div className="flex items-center justify-between gap-3 py-1">
-            <span className="text-xs text-slate-500 dark:text-slate-400">
+            <span className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
               You blocked {thread.meta.senderName}. Unblock to reply.
             </span>
             <button
               type="button"
               onClick={() => onToggleBlockThread(thread.meta.threadId)}
-              className="min-h-[40px] px-3.5 rounded-xl text-xs font-semibold bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900"
+              className="min-h-[38px] px-3.5 rounded-xl text-xs font-medium bg-[#1F1F1F] dark:bg-[#E3E3E3] text-white dark:text-[#131314]"
             >
               Unblock sender
             </button>
           </div>
         ) : (
           <div className="flex items-end gap-2">
-            {/* Dual-SIM Switcher */}
-            <button
-              type="button"
-              onClick={() => setSimSlot((s) => (s === 1 ? 2 : 1))}
-              title={`Sending via ${simSlot === 1 ? settings.sim1Label : settings.sim2Label}. Click to switch SIM.`}
-              className="min-h-[44px] px-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors shrink-0 whitespace-nowrap"
-            >
-              SIM {simSlot}
-            </button>
+            {/* Unified Google Messages-style Input Capsule */}
+            <div className="flex-1 flex items-end gap-2 bg-[#F6F8FC] dark:bg-[#1E1F20] border border-[#E0E2E0] dark:border-[#3C4043] focus-within:border-[#1A73E8] dark:focus-within:border-[#8AB4F8] rounded-3xl pl-2 pr-1.5 py-1.5 transition-colors">
+              {/* Inline SIM Switcher Pill */}
+              <button
+                type="button"
+                onClick={() => {
+                  const nextSim: SimSlot = simSlot === 1 ? 2 : 1;
+                  setSimSlot(nextSim);
+                  onSavePreferredSim(thread.meta.threadId, nextSim);
+                }}
+                title={`Sending via ${simSlot === 1 ? settings.sim1Label : settings.sim2Label}. Click to switch SIM.`}
+                className="h-8 px-2.5 mb-0.5 rounded-full bg-white dark:bg-[#131314] border border-[#E0E2E0] dark:border-[#3C4043] text-[11.5px] font-medium text-[#1F1F1F] dark:text-[#E3E3E3] hover:border-[#1A73E8] flex items-center gap-1 transition-colors shrink-0 whitespace-nowrap"
+              >
+                <Smartphone className="w-3.5 h-3.5 text-[#1A73E8] dark:text-[#8AB4F8]" />
+                <span>SIM {simSlot}</span>
+              </button>
 
-            <div className="flex-1 flex items-center bg-slate-100 dark:bg-slate-800/90 rounded-2xl px-3.5 py-1.5">
               <textarea
                 rows={1}
                 value={draft}
-                onChange={(e) => setDraft(e.target.value)}
+                onChange={(e) => {
+                  const nextValue = e.target.value;
+                  setDraft(nextValue);
+                  onSaveDraft(thread.meta.threadId, nextValue);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
                     handleSend();
                   }
                 }}
-                placeholder={`Text ${thread.meta.senderName}...`}
-                className="w-full max-h-28 bg-transparent text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 resize-none focus:outline-none py-1.5"
+                placeholder={`Text ${thread.meta.senderName}`}
+                className="w-full max-h-28 bg-transparent text-sm font-normal text-[#1F1F1F] dark:text-[#E3E3E3] placeholder:text-[#5F6368]/70 dark:placeholder:text-[#9AA0A6]/70 resize-none focus:outline-none py-1.5"
               />
+
+              {draft.length >= 80 && (
+                <span className="text-[10.5px] text-[#5F6368] dark:text-[#9AA0A6] tabular-nums pb-2 shrink-0">
+                  {draft.length <= 160
+                    ? `${draft.length}/160`
+                    : `${Math.floor((draft.length - 1) / 153) + 1} SMS`}
+                </span>
+              )}
+
               <button
                 type="button"
                 onClick={() => setScheduleOpen((v) => !v)}
                 title="Schedule message"
-                className={`min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl transition-colors ${
+                aria-label="Schedule message"
+                className={`h-9 w-9 flex items-center justify-center rounded-full transition-colors shrink-0 ${
                   scheduleOpen
-                    ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                    ? 'text-[#1A73E8] dark:text-[#D3E3FD] bg-[#D3E3FD] dark:bg-[#0842A0]'
+                    : 'text-[#5F6368] dark:text-[#9AA0A6] hover:bg-[#E8EAED] dark:hover:bg-[#2D2F31]'
                 }`}
               >
                 <Clock className="w-4 h-4" />
               </button>
             </div>
 
+            {/* Dedicated Tactile Circular Primary Send Button */}
             <button
               type="button"
               onClick={() => handleSend()}
               disabled={!draft.trim()}
               aria-label="Send SMS"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-2xl bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-400 text-white disabled:opacity-40 transition-colors shrink-0"
+              className="h-11 w-11 flex items-center justify-center rounded-full bg-[#1A73E8] hover:bg-[#1557B0] dark:bg-[#8AB4F8] dark:hover:bg-[#AECBFA] text-white dark:text-[#041E49] disabled:bg-[#E8EAED] dark:disabled:bg-[#282A2C] disabled:text-[#9AA0A6] shadow-xs transition-colors shrink-0"
             >
               <Send className="w-4 h-4" />
             </button>
@@ -695,6 +878,185 @@ export const ConversationView: React.FC<ConversationViewProps> = ({
           onClose={() => setPartialCopyMsg(null)}
           onCopyText={onCopyText}
         />
+      )}
+
+      {/* Smishing & Link Safety Guard Modal */}
+      {pendingLinkReport && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
+          onClick={() => setPendingLinkReport(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="link-guard-title"
+            className="w-full max-w-md rounded-2xl bg-white dark:bg-[#1E1F20] border border-[#E0E2E0] dark:border-[#3C4043] shadow-2xl p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div
+                className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
+                  pendingLinkReport.riskLevel === 'high_risk'
+                    ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-600 dark:text-rose-400'
+                    : 'bg-amber-100 dark:bg-amber-950/70 text-amber-600 dark:text-amber-400'
+                }`}
+              >
+                {pendingLinkReport.riskLevel === 'high_risk' ? (
+                  <ShieldAlert className="w-5 h-5" />
+                ) : (
+                  <AlertTriangle className="w-5 h-5" />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3
+                  id="link-guard-title"
+                  className="text-base font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]"
+                >
+                  {pendingLinkReport.riskLevel === 'high_risk'
+                    ? 'Suspicious Link Warning'
+                    : 'Check Link Before Opening'}
+                </h3>
+                <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6] mt-0.5">
+                  Destination:{' '}
+                  <span className="font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                    {pendingLinkReport.host || 'Unknown'}
+                  </span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingLinkReport(null)}
+                aria-label="Close warning"
+                className="p-1 text-[#5F6368] hover:text-[#1F1F1F] dark:text-[#9AA0A6] dark:hover:text-[#E3E3E3]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 rounded-xl bg-[#F6F8FC] dark:bg-[#131314] border border-[#E0E2E0] dark:border-[#3C4043] font-mono text-xs text-[#3C4043] dark:text-[#C4C7C5] break-all">
+              {pendingLinkReport.normalizedUrl || pendingLinkReport.rawUrl}
+            </div>
+
+            <ul className="space-y-1.5 text-xs text-[#3C4043] dark:text-[#C4C7C5]">
+              {pendingLinkReport.reasons.map((reason, idx) => (
+                <li key={idx} className="flex items-start gap-2">
+                  <span className="mt-1 w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
+                  <span>{reason}</span>
+                </li>
+              ))}
+            </ul>
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  onCopyText(
+                    pendingLinkReport.normalizedUrl || pendingLinkReport.rawUrl,
+                    'link'
+                  );
+                  setPendingLinkReport(null);
+                }}
+                className="h-9 px-3 rounded-lg text-xs font-medium border border-[#DADCE0] dark:border-[#3C4043] text-[#1F1F1F] dark:text-[#E3E3E3] hover:bg-[#F1F3F4] dark:hover:bg-[#282A2C] flex items-center gap-1.5"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copy link</span>
+              </button>
+
+              {pendingLinkReport.riskLevel === 'high_risk' && !thread.meta.blocked && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingLinkReport(null);
+                    onToggleBlockThread(thread.meta.threadId);
+                  }}
+                  className="h-9 px-3 rounded-lg text-xs font-medium border border-rose-200 dark:border-rose-800/70 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-1.5"
+                >
+                  <ShieldBan className="w-3.5 h-3.5" />
+                  <span>Block sender</span>
+                </button>
+              )}
+
+              <div className="flex items-center gap-2 ml-auto">
+                {!pendingLinkReport.isBlockedScheme &&
+                  (pendingLinkReport.normalizedUrl.startsWith('https://') ||
+                    pendingLinkReport.normalizedUrl.startsWith('http://')) && (
+                    <a
+                      href={pendingLinkReport.normalizedUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setPendingLinkReport(null)}
+                      className="h-9 px-3 rounded-lg text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 flex items-center gap-1"
+                    >
+                      <span>Open anyway</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                <button
+                  type="button"
+                  onClick={() => setPendingLinkReport(null)}
+                  className="h-9 px-4 rounded-lg text-xs font-medium bg-[#1A73E8] hover:bg-[#1557B0] dark:bg-[#8AB4F8] dark:hover:bg-[#AECBFA] text-white dark:text-[#041E49]"
+                >
+                  Stay Safe
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Safe Phone Action Modal */}
+      {pendingPhone && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
+          onClick={() => setPendingPhone(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-xs rounded-2xl bg-white dark:bg-[#1E1F20] border border-[#E0E2E0] dark:border-[#3C4043] shadow-2xl p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-[#EAF1FB] dark:bg-[#0842A0]/40 text-[#1A73E8] dark:text-[#8AB4F8] flex items-center justify-center shrink-0">
+                <Phone className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="font-mono text-base font-semibold text-[#1F1F1F] dark:text-[#E3E3E3]">
+                  {pendingPhone}
+                </div>
+                <p className="text-xs text-[#5F6368] dark:text-[#9AA0A6]">
+                  Only call numbers you trust.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingPhone(null)}
+                className="h-9 px-3 rounded-lg text-xs font-medium text-[#5F6368] dark:text-[#9AA0A6] hover:bg-[#F1F3F4] dark:hover:bg-[#282A2C]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onCopyText(pendingPhone, 'phone number');
+                  setPendingPhone(null);
+                }}
+                className="h-9 px-3 rounded-lg text-xs font-medium border border-[#DADCE0] dark:border-[#3C4043] text-[#1F1F1F] dark:text-[#E3E3E3]"
+              >
+                Copy
+              </button>
+              <a
+                href={`tel:${pendingPhone.replace(/[^\d+]/g, '')}`}
+                onClick={() => setPendingPhone(null)}
+                className="h-9 px-4 rounded-lg text-xs font-medium bg-[#1A73E8] dark:bg-[#8AB4F8] text-white dark:text-[#041E49] flex items-center"
+              >
+                Call
+              </a>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
