@@ -1,13 +1,33 @@
-node_modules/
+# Android / Gradle
+.gradle/
+android/.gradle/
 build/
-dist/
-coverage/
+android/build/
+android/app/build/
+captures/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+local.properties
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# OS / Logs
 .DS_Store
+Thumbs.db
 *.log
-.env*
-!.env.example
 
 # Release signing (never commit)
 *.jks
 *.keystore
 sms-organizer2-release-password.txt
+
+# Environment & local temp files
+.env*
+public/assets/aistudio/

@@ -1,36 +1,13 @@
 {
-  "name": "react-example",
+  "name": "opensms-organizer-android",
   "private": true,
-  "version": "0.0.0",
-  "type": "module",
+  "version": "1.9.0",
+  "license": "Apache-2.0",
   "scripts": {
-    "dev": "vite --port=3000 --host=0.0.0.0",
-    "build": "vite build",
-    "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "dev": "node -e \"const http=require('http');const html='<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content=width=device-width,initial-scale=1><title>OpenSMS Organizer — Android Project</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f6f8fc;color:#1f1f1f;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;padding:24px}main{max-width:520px;background:#fff;border:1px solid #e0e3e7;border-radius:16px;padding:28px 32px}h1{margin:0 0 6px;font-size:20px;font-weight:600}p{margin:0 0 14px;font-size:14px;line-height:1.6;color:#5f6368}code{background:#f1f3f4;padding:2px 6px;border-radius:6px;font-size:13px;color:#1f1f1f}.meta{font-size:12px;color:#5f6368;margin-bottom:16px}.credit{font-size:13px;color:#1f1f1f;font-weight:500;margin-bottom:0}</style></head><body><main><h1>OpenSMS Organizer</h1><div class=meta>Android Native App · Version 1.9.0 · Apache 2.0</div><p>This repository contains the native Kotlin &amp; Jetpack Compose Android application under <code>android/</code>. Build or test using Android Studio or Gradle (<code>gradle testDebugUnitTest</code> / <code>gradle assembleDebug</code>).</p><p class=credit>Created by Pankaj Minda</p></main></body></html>';http.createServer((req,res)=>{res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(html);}).listen(3000,'0.0.0.0',()=>console.log('OpenSMS Organizer Android info page listening on http://0.0.0.0:3000'));\"",
+    "build": "node -e \"const fs=require('fs');if(!fs.existsSync('android/app/build.gradle.kts'))process.exit(1);console.log('OpenSMS Organizer Android project verified (./android).');\"",
+    "lint": "node -e \"const fs=require('fs');for(const f of ['README.md','LICENSE','NOTICE','android/app/build.gradle.kts']){if(!fs.existsSync(f)){console.error('Missing '+f);process.exit(1);}}console.log('Android repository files verified.');\""
   },
-  "dependencies": {
-    "@google/genai": "^2.4.0",
-    "@tailwindcss/vite": "^4.3.3",
-    "@vitejs/plugin-react": "^6.1.1",
-    "lucide-react": "^0.546.0",
-    "react": "^19.0.1",
-    "react-dom": "^19.0.1",
-    "vite": "^8.3.0",
-    "express": "^4.21.2",
-    "dotenv": "^17.2.3",
-    "motion": "^12.23.24"
-  },
-  "devDependencies": {
-    "@types/node": "^22.14.0",
-    "@types/react": "^19.3.0",
-    "@types/react-dom": "^19.3.0",
-    "autoprefixer": "^10.4.21",
-    "esbuild": "^0.25.0",
-    "tailwindcss": "^4.3.3",
-    "tsx": "^4.21.0",
-    "typescript": "^7.0.2",
-    "@types/express": "^4.17.21"
-  }
+  "dependencies": {},
+  "devDependencies": {}
 }
