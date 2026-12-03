@@ -1,11 +1,13 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Archive,
   BellOff,
   Check,
+  CheckCheck,
   CheckSquare,
   Copy,
   MailOpen,
+  MoreVertical,
   Pin,
   Plus,
   Search,
@@ -33,6 +35,7 @@ interface ThreadListProps {
   onToggleSelectId: (threadId: string) => void;
   onClearSelection: () => void;
   onBatchMarkRead: () => void;
+  onMarkAllRead: () => void;
   onBatchArchive: () => void;
   onBatchDelete: () => void;
   onBatchMoveCategory: (cat: SmsCategory) => void;
@@ -137,6 +140,7 @@ export const ThreadList: React.FC<ThreadListProps> = ({
   onToggleSelectId,
   onClearSelection,
   onBatchMarkRead,
+  onMarkAllRead,
   onBatchArchive,
   onBatchDelete,
   onBatchMoveCategory,
@@ -148,60 +152,103 @@ export const ThreadList: React.FC<ThreadListProps> = ({
 }) => {
   const isSelecting = selectedIds.size > 0;
   const searchTerms = getSearchTerms(searchQuery);
+  const unreadThreadsCount = threads.filter((t) => t.unreadCount > 0).length;
+  const [showHeaderMenu, setShowHeaderMenu] = useState(false);
+  const headerMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!showHeaderMenu) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (headerMenuRef.current && !headerMenuRef.current.contains(e.target as Node)) {
+        setShowHeaderMenu(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowHeaderMenu(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showHeaderMenu]);
 
   return (
     <div className="flex flex-col h-full bg-white dark:bg-[#0F161E] border-r border-slate-200 dark:border-slate-800/90">
       {/* Top Search & Action Header */}
       <div className="px-4 pt-4 pb-3 border-b border-slate-200/80 dark:border-slate-800/80 space-y-3">
         {isSelecting ? (
-          <div className="flex items-center justify-between gap-2 min-h-[44px]">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onClearSelection}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                aria-label="Clear selection"
-              >
-                <X className="w-5 h-5" />
-              </button>
-              <span className="text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                {selectedIds.size} selected
-              </span>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2 min-h-[44px]">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onClearSelection}
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  aria-label="Clear selection"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+                <span className="text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                  {selectedIds.size} selected
+                </span>
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={onBatchMarkRead}
+                  title="Mark selected as read"
+                  aria-label="Mark selected as read"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                >
+                  <MailOpen className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onBatchArchive}
+                  title="Archive selected"
+                  aria-label="Archive selected"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                >
+                  <Archive className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onBatchMoveCategory('spam')}
+                  title="Move to Spam"
+                  aria-label="Move to Spam"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                >
+                  <ShieldAlert className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onBatchDelete}
+                  title="Delete selected"
+                  aria-label="Delete selected"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
             </div>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={onBatchMarkRead}
-                title="Mark as read"
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-              >
-                <MailOpen className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={onBatchArchive}
-                title="Archive selected"
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-              >
-                <Archive className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onBatchMoveCategory('spam')}
-                title="Move to Spam"
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-              >
-                <ShieldAlert className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={onBatchDelete}
-                title="Delete selected"
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            </div>
+
+            {unreadThreadsCount > 0 && (
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-blue-50/80 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-900/60">
+                <span className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+                  {unreadThreadsCount} unread {unreadThreadsCount === 1 ? 'thread' : 'threads'} in view
+                </span>
+                <button
+                  type="button"
+                  onClick={onMarkAllRead}
+                  className="min-h-[32px] px-2.5 rounded-lg text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100/80 dark:hover:bg-blue-900/50 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <CheckCheck className="w-3.5 h-3.5" />
+                  <span>Mark all as read</span>
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <div className="flex items-center justify-between gap-2">
@@ -227,6 +274,46 @@ export const ThreadList: React.FC<ThreadListProps> = ({
                 <Plus className="w-4 h-4" />
                 <span>New</span>
               </button>
+              <div className="relative" ref={headerMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setShowHeaderMenu((open) => !open)}
+                  aria-label="More inbox actions"
+                  aria-expanded={showHeaderMenu}
+                  aria-haspopup="menu"
+                  title="More actions"
+                  className="min-h-[40px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                >
+                  <MoreVertical className="w-4 h-4" />
+                </button>
+                {showHeaderMenu && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-full mt-1.5 w-52 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-lg py-1.5 z-40"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={unreadThreadsCount === 0}
+                      onClick={() => {
+                        onMarkAllRead();
+                        setShowHeaderMenu(false);
+                      }}
+                      className="w-full px-3.5 py-2.5 text-left text-xs font-medium flex items-center justify-between gap-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-45 disabled:pointer-events-none transition-colors"
+                    >
+                      <span className="flex items-center gap-2">
+                        <CheckCheck className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                        <span>Mark all as read</span>
+                      </span>
+                      {unreadThreadsCount > 0 && (
+                        <span className="font-mono text-[11px] tabular-nums text-blue-600 dark:text-blue-400 font-semibold">
+                          {unreadThreadsCount}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -363,7 +450,16 @@ export const ThreadList: React.FC<ThreadListProps> = ({
                 ? buildMatchSnippet(matchedMessage.body, searchTerms)
                 : last.body;
             const isUnread = thread.unreadCount > 0;
-            const hasFreshOtp = Boolean(last.otp && Date.now() < last.otp.expiresAt + 60 * 60 * 1000);
+            const isDeliveryOtp = Boolean(
+              last.otp &&
+                (last.reminder?.type === 'delivery' ||
+                  /\b(delivery|deliver|parcel|courier|shipment|order\s+pin|pickup|out\s+for\s+delivery|agent|partner)\b/i.test(
+                    last.body
+                  ))
+            );
+            const otpTtlMs = isDeliveryOtp ? 12 * 60 * 60 * 1000 : 20 * 60 * 1000;
+            const otpAgeMs = Date.now() - last.timestamp;
+            const hasFreshOtp = Boolean(last.otp && otpAgeMs >= 0 && otpAgeMs <= otpTtlMs);
 
             return (
               <div

@@ -149,7 +149,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     archived = meta?.archived == true,
                     muted = meta?.muted == true,
                     blocked = meta?.blocked == true,
-                    latestOtpCode = sorted.lastOrNull { it.meta.otpCode != null }?.meta?.otpCode
+                    latestOtpCode = latest.meta.otpCode
                 )
             }
             .sortedWith(

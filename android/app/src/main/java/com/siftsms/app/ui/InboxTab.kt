@@ -61,9 +61,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.siftsms.app.data.ReminderType
 import com.siftsms.app.data.SmsCategory
 import com.siftsms.app.data.SmsRecord
 import com.siftsms.app.data.SmsThreadSummary
+
+private const val STANDARD_OTP_TTL_MS = 20L * 60L * 1000L // 20 minutes
+private const val DELIVERY_OTP_TTL_MS = 12L * 60L * 60L * 1000L // 12 hours for courier/parcel PINs
+private val DELIVERY_OTP_HINT_REGEX = Regex(
+    "\\b(delivery|deliver|parcel|courier|shipment|order\\s+pin|pickup|out\\s+for\\s+delivery|agent|partner)\\b",
+    RegexOption.IGNORE_CASE
+)
 
 private data class SearchableThreadItem(
     val thread: SmsThreadSummary,
@@ -558,10 +566,15 @@ internal fun InboxTab(
                                         }
                                     }
 
-                                    val latestOtp = thread.lastMessage.meta.otpCode ?: thread.latestOtpCode
-                                    if (latestOtp != null &&
-                                        System.currentTimeMillis() - thread.lastMessage.timestamp < 86_400_000L
-                                    ) {
+                                    val latestMsg = thread.lastMessage
+                                    val latestOtp = latestMsg.meta.otpCode
+                                    val isDeliveryOtp = latestOtp != null && (
+                                        latestMsg.meta.reminderType == ReminderType.DELIVERY ||
+                                            DELIVERY_OTP_HINT_REGEX.containsMatchIn(latestMsg.body)
+                                        )
+                                    val otpTtlMs = if (isDeliveryOtp) DELIVERY_OTP_TTL_MS else STANDARD_OTP_TTL_MS
+                                    val otpAgeMs = System.currentTimeMillis() - latestMsg.timestamp
+                                    if (latestOtp != null && otpAgeMs in 0L..otpTtlMs) {
                                         Spacer(Modifier.height(4.dp))
                                         Surface(
                                             shape = RoundedCornerShape(8.dp),

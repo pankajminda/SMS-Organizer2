@@ -120,6 +120,7 @@ export default function App() {
                 onToggleSelectId={store.handleToggleSelectId}
                 onClearSelection={() => store.setSelectedIds(new Set())}
                 onBatchMarkRead={store.handleBatchMarkRead}
+                onMarkAllRead={store.handleMarkAllRead}
                 onBatchArchive={store.handleBatchArchive}
                 onBatchDelete={store.handleBatchDelete}
                 onBatchMoveCategory={store.handleBatchMoveCategory}

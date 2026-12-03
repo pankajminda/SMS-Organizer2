@@ -221,7 +221,7 @@ export function useSmsStore() {
 
       const unreadCount = sorted.filter((m) => m.direction === 'incoming' && !m.read).length;
       const hasStarred = sorted.some((m) => m.starred);
-      const latestOtp = [...sorted].reverse().find((m) => m.otp)?.otp;
+      const latestOtp = lastMessage.otp;
 
       result.push({
         meta,
@@ -603,6 +603,20 @@ export function useSmsStore() {
     showToast('Marked selected as read');
   };
 
+  const handleMarkAllRead = () => {
+    const unreadThreadIds = new Set(
+      filteredThreads.filter((t) => t.unreadCount > 0).map((t) => t.meta.threadId)
+    );
+    if (unreadThreadIds.size === 0) return;
+    setMessages((prev) =>
+      prev.map((m) => (unreadThreadIds.has(m.threadId) && !m.read ? { ...m, read: true } : m))
+    );
+    setSelectedIds(new Set());
+    showToast(
+      `Marked ${unreadThreadIds.size} ${unreadThreadIds.size === 1 ? 'thread' : 'threads'} as read`
+    );
+  };
+
   const handleBatchArchive = () => {
     setThreadMeta((prev) => {
       const next = { ...prev };
@@ -845,6 +859,7 @@ export function useSmsStore() {
     handleChangeThreadCategory,
     handleToggleSelectId,
     handleBatchMarkRead,
+    handleMarkAllRead,
     handleBatchArchive,
     handleBatchDelete,
     handleBatchMoveCategory,
