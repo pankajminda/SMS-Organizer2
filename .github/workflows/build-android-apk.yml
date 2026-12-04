@@ -1,4 +1,4 @@
-name: Build SMS Organizer2 Android APK
+name: Build OpenSMS Organizer Android APK
 
 on:
   push:
