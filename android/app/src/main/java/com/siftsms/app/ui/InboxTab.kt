@@ -23,9 +23,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Close
@@ -48,6 +50,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -253,6 +256,8 @@ internal fun InboxTab(
     onToggleQuickFilter: (QuickSearchFilter) -> Unit,
     listState: LazyListState,
     isLoading: Boolean,
+    isRefreshing: Boolean,
+    onRefresh: () -> Unit,
     selectedAddresses: Set<String>,
     onToggleSelect: (SmsThreadSummary) -> Unit,
     onToggleRead: (SmsThreadSummary) -> Unit,
@@ -444,30 +449,42 @@ internal fun InboxTab(
             }
         }
 
-        if (filtered.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = if (isLoading) {
-                        "Loading and organizing your SMS..."
-                    } else if (searchTerms.isNotEmpty()) {
-                        "No messages matched \"$query\"."
-                    } else if (unreadOnly) {
-                        "No unread messages in this category."
-                    } else if (selectedFilter == "ARCHIVED") {
-                        "No archived conversations."
-                    } else {
-                        "No messages in this category yet."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 84.dp)
-            ) {
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            if (filtered.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (isLoading) {
+                            "Loading and organizing your SMS..."
+                        } else if (searchTerms.isNotEmpty()) {
+                            "No messages matched \"$query\"."
+                        } else if (unreadOnly) {
+                            "No unread messages in this category."
+                        } else if (selectedFilter == "ARCHIVED") {
+                            "No archived conversations."
+                        } else {
+                            "No messages in this category yet."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 84.dp)
+                ) {
                 items(filtered, key = { it.thread.normalizedAddress }) { item ->
                     val thread = item.thread
                     val currentThread by rememberUpdatedState(thread)
@@ -719,6 +736,7 @@ internal fun InboxTab(
                     )
                 }
             }
+        }
         }
     }
 }

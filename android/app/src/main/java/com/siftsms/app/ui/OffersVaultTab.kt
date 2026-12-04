@@ -1,6 +1,7 @@
 package com.siftsms.app.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,12 +22,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.LocalOffer
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -123,19 +124,23 @@ fun OffersVaultTab(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Compact search pill + tonal "Codes" filter chip
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface)
+    ) {
+        // Pure-white search pill + tonal "Codes" filter toggle on soft cool canvas
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 6.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Surface(
                 shape = RoundedCornerShape(19.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
                 modifier = Modifier
                     .weight(1f)
                     .height(38.dp)
@@ -197,11 +202,11 @@ fun OffersVaultTab(
             Surface(
                 shape = RoundedCornerShape(19.dp),
                 color = if (withCodeOnly) MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surfaceContainerLow,
+                else MaterialTheme.colorScheme.surfaceContainerLowest,
                 border = BorderStroke(
                     0.75.dp,
-                    if (withCodeOnly) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                    if (withCodeOnly) Color.Transparent
+                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
                 ),
                 modifier = Modifier
                     .height(38.dp)
@@ -234,8 +239,8 @@ fun OffersVaultTab(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(9.dp)
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 0.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (allActiveOffers.isNotEmpty()) {
                 item(key = "offers-summary") {
@@ -243,26 +248,25 @@ fun OffersVaultTab(
                     val summaryText = buildString {
                         append("${allActiveOffers.size} active $dealWord")
                         if (codeCount > 0) {
-                            append(" · $codeCount with coupon code")
+                            append(" · $codeCount with code")
                         }
                     }
                     Text(
                         text = summaryText,
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.Normal,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 1.dp)
                     )
                 }
             }
 
             if (filteredOffers.isEmpty()) {
                 item(key = "offers-empty") {
-                    Card(
+                    Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
-                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))
                     ) {
                         Column(
                             modifier = Modifier
@@ -288,14 +292,14 @@ fun OffersVaultTab(
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 text = if (searchQuery.isNotBlank() || withCodeOnly) "No matching offers" else "No active offers yet",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = "Coupon codes and brand deals detected from promotional SMS will appear here automatically.",
-                                fontSize = 12.5.sp,
-                                lineHeight = 18.sp,
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
                             )
@@ -304,7 +308,7 @@ fun OffersVaultTab(
                 }
             } else {
                 items(filteredOffers, key = { it.id }) { msg ->
-                    OfferTicketCard(
+                    OfferSplitCard(
                         msg = msg,
                         isCopied = copiedOfferId == msg.id,
                         onCopyCode = { code ->
@@ -321,7 +325,7 @@ fun OffersVaultTab(
 }
 
 @Composable
-private fun OfferTicketCard(
+private fun OfferSplitCard(
     msg: SmsRecord,
     isCopied: Boolean,
     onCopyCode: (String) -> Unit,
@@ -333,7 +337,7 @@ private fun OfferTicketCard(
     val discount = remember(msg.id, m.offerDiscount) {
         formatOfferHeadline(m.offerDiscount?.takeIf { it.isNotBlank() } ?: "Special Offer")
     }
-    val expiry = m.offerExpires?.takeIf { it.isNotBlank() } ?: "Limited time"
+    val expiry = m.offerExpires?.takeIf { it.isNotBlank() }
     val code = m.offerCode?.takeIf { it.isNotBlank() }
     val avatarColor = remember(brand) { pickSenderAvatarColor(brand) }
     val initials = remember(brand) { senderInitials(brand) }
@@ -343,30 +347,29 @@ private fun OfferTicketCard(
     }
     var expanded by remember(msg.id) { mutableStateOf(false) }
 
-    Card(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
-        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp)
-        ) {
-            // Compact Brand Header + subtle Dismiss icon
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Top Brand Header Strip (matches Reminders Order card header)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 6.dp, top = 9.dp, bottom = 9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
                     shape = CircleShape,
                     color = avatarColor,
-                    modifier = Modifier.size(30.dp)
+                    modifier = Modifier.size(28.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
                             text = initials,
-                            fontSize = 11.sp,
+                            fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White
                         )
@@ -375,28 +378,25 @@ private fun OfferTicketCard(
 
                 Spacer(Modifier.width(9.dp))
 
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(1.dp)
-                ) {
-                    Text(
-                        text = brand,
-                        fontSize = 13.5.sp,
-                        lineHeight = 17.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "$expiry · $formattedTime",
-                        fontSize = 11.5.sp,
-                        lineHeight = 15.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Text(
+                    text = brand,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                )
+
+                Text(
+                    text = expiry ?: formattedTime,
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
+                )
 
                 IconButton(
                     onClick = onDismiss,
@@ -405,136 +405,131 @@ private fun OfferTicketCard(
                     Icon(
                         imageVector = Icons.Outlined.Close,
                         contentDescription = "Dismiss offer",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         modifier = Modifier.size(16.dp)
                     )
                 }
             }
 
-            // Proportional Deal Headline
-            Text(
-                text = discount,
-                fontSize = 15.sp,
-                lineHeight = 20.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+            HorizontalDivider(
+                thickness = 0.75.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
             )
 
-            // Scannable 2-line SMS body preview (tap to expand)
-            Text(
-                text = cleanBody,
-                fontSize = 12.5.sp,
-                lineHeight = 17.5.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = if (expanded) Int.MAX_VALUE else 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.clickable { expanded = !expanded }
-            )
+            // Split Card Body: Deal headline + preview + tonal Copy pill & View SMS
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = discount,
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
 
-            // Sleek single-line Coupon Code strip (rendered only when a coupon code is present)
-            if (code != null) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+                Text(
+                    text = cleanBody,
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (expanded) Int.MAX_VALUE else 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable { expanded = !expanded }
+                )
+
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { onCopyCode(code) }
+                        .padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 11.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = "Code",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = code,
-                                fontSize = 13.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 0.6.sp,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                    if (code != null) {
+                        val pillBg = if (isCopied) {
+                            MaterialTheme.colorScheme.tertiaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
                         }
-
+                        val pillFg = if (isCopied) {
+                            MaterialTheme.colorScheme.tertiary
+                        } else {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        }
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (isCopied) MaterialTheme.colorScheme.tertiaryContainer
-                            else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f)
+                            shape = RoundedCornerShape(14.dp),
+                            color = pillBg,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .padding(end = 8.dp)
+                                .height(28.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onCopyCode(code) }
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Icon(
                                     imageVector = if (isCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
                                     contentDescription = null,
-                                    modifier = Modifier.size(13.dp),
-                                    tint = if (isCopied) MaterialTheme.colorScheme.tertiary
-                                    else MaterialTheme.colorScheme.onPrimaryContainer
+                                    tint = pillFg,
+                                    modifier = Modifier.size(13.dp)
                                 )
                                 Text(
-                                    text = if (isCopied) "Copied" else "Copy",
+                                    text = if (isCopied) "$code · Copied" else "$code · Copy",
                                     fontSize = 11.5.sp,
+                                    fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (isCopied) MaterialTheme.colorScheme.tertiary
-                                    else MaterialTheme.colorScheme.onPrimaryContainer
+                                    color = pillFg,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
+                    } else {
+                        Text(
+                            text = msg.address,
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onOpenSms() }
+                            .padding(start = 6.dp, end = 2.dp, top = 3.dp, bottom = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "View SMS",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Icon(
+                            imageVector = Icons.Outlined.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(15.dp)
+                        )
                     }
                 }
-            }
-
-            // Quiet Footer Row: sender address on left + clean "View SMS" text action on right
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 1.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = msg.address,
-                    fontSize = 11.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 10.dp)
-                )
-
-                Text(
-                    text = "View SMS",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { onOpenSms() }
-                        .padding(horizontal = 6.dp, vertical = 3.dp)
-                )
             }
         }
     }

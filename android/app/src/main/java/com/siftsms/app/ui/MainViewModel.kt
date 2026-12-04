@@ -64,6 +64,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading
 
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing
+
     private val _syncError = MutableStateFlow<String?>(null)
     val syncError: StateFlow<String?> = _syncError
 
@@ -254,6 +257,55 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             purgeExpiredOtpsIfEnabled(showFeedback = false)
             _isLoading.value = false
+        }
+    }
+
+    /**
+     * Triggered by pull-to-refresh on Messages and Finance tabs:
+     * re-reads incoming SMS from Android's Telephony provider, runs on-device ML & rule
+     * re-categorization across messages, and refreshes UI state.
+     */
+    fun pullToRefreshAndRecategorize() {
+        if (_isRefreshing.value) return
+        _isDefaultSms.value = DefaultSmsRoleHelper.isDefaultSmsApp(app)
+        _hasReadSmsPermission.value = repo.hasReadSmsPermission()
+        if (_activeSims.value.isEmpty()) {
+            _activeSims.value = SmsSenderManager.getActiveSims(app)
+        }
+
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
+            _isRefreshing.value = true
+            _syncError.value = null
+            try {
+                val updatedCount = runCatching {
+                    repo.runBackgroundMlTrainingAndClassification(skipNonUrgent = false)
+                }.getOrDefault(0)
+
+                repo.syncAndLoadAllSmsProgressive { progress ->
+                    _hasReadSmsPermission.value = progress.hasReadPermission
+                    _messages.value = progress.messages
+                    _syncError.value = progress.error
+                    if (progress.isComplete) {
+                        lastSyncedAtMillis = System.currentTimeMillis()
+                    }
+                }
+                if (_contacts.value.isEmpty()) {
+                    _contacts.value = repo.getContacts()
+                }
+                purgeExpiredOtpsIfEnabled(showFeedback = false)
+
+                if (updatedCount > 0) {
+                    Toast.makeText(
+                        app,
+                        "Re-categorized $updatedCount message(s)",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            } finally {
+                _isRefreshing.value = false
+                _isLoading.value = false
+            }
         }
     }
 

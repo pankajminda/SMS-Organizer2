@@ -26,7 +26,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.LocalOffer
 import androidx.compose.material.icons.outlined.MarkEmailRead
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material3.AlertDialog
@@ -87,6 +86,7 @@ fun SiftSmsRoot(
     val isDefaultSms by viewModel.isDefaultSms.collectAsState()
     val hasReadSmsPermission by viewModel.hasReadSmsPermission.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
+    val isRefreshing by viewModel.isRefreshing.collectAsState()
     val syncError by viewModel.syncError.collectAsState()
     val threads by viewModel.threads.collectAsState()
     val messages by viewModel.messages.collectAsState()
@@ -301,7 +301,6 @@ fun SiftSmsRoot(
                 CompactAppHeader(
                     isDefaultSms = isDefaultSms,
                     onRequestDefaultSms = onRequestDefaultSms,
-                    onRefresh = { viewModel.refreshState() },
                     onOpenSettings = { showSettingsScreen = true }
                 )
             }
@@ -440,7 +439,7 @@ fun SiftSmsRoot(
         }
     ) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            if (isLoading) {
+            if (isLoading && !isRefreshing) {
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth().height(2.dp)
                 )
@@ -476,6 +475,8 @@ fun SiftSmsRoot(
                     },
                     listState = inboxListState,
                     isLoading = isLoading,
+                    isRefreshing = isRefreshing,
+                    onRefresh = { viewModel.pullToRefreshAndRecategorize() },
                     selectedAddresses = selectedAddresses,
                     onToggleSelect = { thread ->
                         val addr = thread.normalizedAddress
@@ -497,6 +498,8 @@ fun SiftSmsRoot(
                 )
                 BottomTab.FINANCE -> FinancePassbookTab(
                     messages = messages,
+                    isRefreshing = isRefreshing,
+                    onRefresh = { viewModel.pullToRefreshAndRecategorize() },
                     onOpenAddress = { addr -> openThreadAddress = addr }
                 )
                 BottomTab.REMINDERS -> RemindersHubTab(
@@ -522,7 +525,6 @@ fun SiftSmsRoot(
 private fun CompactAppHeader(
     isDefaultSms: Boolean,
     onRequestDefaultSms: () -> Unit,
-    onRefresh: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     Surface(
@@ -560,17 +562,6 @@ private fun CompactAppHeader(
                         ) {
                             Text("Set Default", fontSize = 12.sp, fontWeight = FontWeight.Medium)
                         }
-                    }
-                    IconButton(
-                        onClick = onRefresh,
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Refresh,
-                            contentDescription = "Refresh SMS",
-                            modifier = Modifier.size(19.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                     IconButton(
                         onClick = onOpenSettings,
