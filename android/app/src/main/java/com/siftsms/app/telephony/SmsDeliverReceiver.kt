@@ -88,12 +88,16 @@ class SmsDeliverReceiver : BroadcastReceiver() {
                     val threadMeta = repo.getThreadMeta(address)
                     val isBlocked = threadMeta?.blocked == true
                     val isMuted = threadMeta?.muted == true
-                    val effectiveCategory = threadMeta?.categoryOverride ?: parsed.category
+                    val effectiveCategory = if (parsed.otp != null && !isBlocked && parsed.category != SmsCategory.SPAM) {
+                        SmsCategory.TRANSACTIONS
+                    } else {
+                        threadMeta?.categoryOverride ?: parsed.category
+                    }
                     val deferNotificationForBattery = throttleNonUrgent &&
                         parsed.otp == null &&
                         BatterySaverPolicy.isNonUrgentCategory(effectiveCategory)
 
-                    if (!isBlocked && !isMuted && effectiveCategory != SmsCategory.SPAM && !deferNotificationForBattery) {
+                    if (!isBlocked && (!isMuted || parsed.otp != null) && effectiveCategory != SmsCategory.SPAM && !deferNotificationForBattery) {
                         SmsNotificationManager.showIncomingSmsNotification(
                             context = context,
                             smsId = smsId,

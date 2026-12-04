@@ -35,7 +35,7 @@ enum class SenderKind {
 object SmsIntelligenceEngine {
 
     /** Increment whenever classification/extraction logic improves so cached Room rows auto-reparse once. */
-    const val PARSER_VERSION = 12
+    const val PARSER_VERSION = 14
 
     private val bankPatterns = listOf(
         Regex("TATACD|TATA\\s*CARD", RegexOption.IGNORE_CASE) to "Tata Card",
@@ -75,25 +75,48 @@ object SmsIntelligenceEngine {
     private val dltSuffixRegex = Regex("-[SPGT]$", RegexOption.IGNORE_CASE)
 
     // Strong OTP signal keywords
+    private val invisibleCharRegex = Regex("[\\u200B-\\u200D\\uFEFF]")
     private val otpKeywordRegex = Regex(
-        "(<#>|\\b(?:otp|one[\\s-]?time[\\s-]?(?:password|pin|code)|verification\\s+code|confirmation\\s+(?:pin|code)|security\\s+code|login\\s+code|auth(?:entication)?\\s+code|passcode|delivery\\s+(?:otp|pin|code)|secret\\s+code|verify\\s+(?:with|code)|m-?pin)\\b)",
+        "((?:<#>|&lt;#&gt;)|\\b(?:otp|one[\\s-]?time[\\s-]?(?:password|pin|code)|(?:verification|confirmation|security|login|log[\\s-]?in|sign[\\s-]?in|auth(?:entication)?|access|activation|recovery|reset|secret|2fa|two[\\s-]?factor|mfa|delivery)\\s+(?:otp|pin|code)|\\d[\\s-]?digit\\s+(?:code|pin)|passcode|verify\\s+(?:with|code)|m-?pin|t-?pin)\\b)",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Generic "code" / "pin" paired with explicit sign-in / login / verify / expiry / do-not-share context
+    // e.g. "Enter the code 366379 to sign in to FYERS", "Your code: 366379. Valid for 5 mins."
+    private val genericCodeWordRegex = Regex("\\b(?:code|pin)\\b", RegexOption.IGNORE_CASE)
+    private val inlineAuthActionRegex = Regex(
+        "\\b(?:sign[\\s-]?in|signing[\\s-]?in|log[\\s-]?in|logging[\\s-]?in|verif(?:y|ying|ication)|authenticat(?:e|ing|ion)|confirm(?:ing|ation)?\\s+(?:your|identity|login|sign[\\s-]?in|account|request|number|email|phone|order|delivery)|reset(?:ting)?\\s+(?:your\\s+)?password|valid\\s+for\\s+\\d+\\s*(?:min(?:ute)?s?|sec(?:ond)?s?)|expires?\\s+in\\s+\\d+|do\\s+not\\s+share|never\\s+share|don'?t\\s+share)\\b",
+        RegexOption.IGNORE_CASE
+    )
+    private val nonOtpCodeContextRegex = Regex(
+        "\\b(?:promo(?:tional)?|coupon|voucher|discount|offer|referral|cashback|zip|postal|pin|area|ifsc|swift|branch|bar|qr|hsn?|sac|error|status|country|std|isd|tracking|product|item)\\s+(?:code|pin)\\b|\\b(?:%\\s*off|flat\\s+(?:₹|rs\\.?|inr\\.?|\\$)?\\s*\\d+)\\b",
+        RegexOption.IGNORE_CASE
+    )
+    private val excludedCodeModifierRegex = Regex(
+        "\\b(?:promo(?:tional)?|coupon|voucher|discount|offer|referral|zip|postal|pin|area|ifsc|swift|branch|bar|qr|hsn?|sac|error|status|country|std|isd|tracking|product|item)\\s+$",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Direct imperative phrasing: "Enter the code 366379 to sign in...", "Enter 366379 to sign in...", "Use code 482916 to verify..."
+    private val directImperativeOtpRegex = Regex(
+        "\\b(?:enter|use|type|input)\\s+(?:the\\s+|this\\s+|your\\s+)?(?:(?:\\d[\\s-]?digit\\s+)?(?:code|pin|otp)\\s+)?(?:[A-Z]-)?(\\d{4,8})\\s+(?:to|for)\\s+(?:sign[\\s-]?in|log[\\s-]?in|login|verify|verifying|confirm|confirming|authenticate|authenticating|reset|access|complete|continue|proceed)\\b",
         RegexOption.IGNORE_CASE
     )
 
     // Pattern A: Code comes BEFORE the phrase ("<#> 5731 is your JioHotstar verification code", "Use 701443 as your parcel confirmation PIN")
     private val otpBeforeContextRegex = Regex(
-        "(?:<#>\\s*|\\buse\\s+|\\benter\\s+)?\\b(\\d{4,8})\\b(?=\\s+(?:is\\s+(?:your|the|a)|as\\s+(?:your|the)|for\\s+(?:verifying|login|your|confirming|authenticating)|to\\s+(?:verify|confirm|login)))",
+        "(?:<#>\\s*|\\buse\\s+|\\benter\\s+)?\\b(\\d{4,8})\\b(?=\\s+(?:is\\s+(?:your|the|a)|as\\s+(?:your|the)|for\\s+(?:verifying|login|log[\\s-]?in|sign[\\s-]?in|your|confirming|authenticating)|to\\s+(?:verify|confirm|login|log[\\s-]?in|sign[\\s-]?in|authenticate|reset|access|complete|continue|proceed)))",
         RegexOption.IGNORE_CASE
     )
 
-    // Pattern B: Keyword comes BEFORE the code ("verification code is 8731", "OTP: 482916", "G-904812")
+    // Pattern B: Keyword comes BEFORE the code ("verification code is 8731", "Enter the code 366379", "OTP: 482916", "G-904812")
     private val otpAfterContextRegex = Regex(
-        "(?:otp|verification\\s+code|confirmation\\s+pin|confirmation\\s+code|security\\s+code|login\\s+code|passcode|code|pin)(?:\\s+(?:for\\s+\\w+|to\\s+\\w+)){0,3}(?:\\s+is|\\s*[:#=-])?\\s*(?:[A-Z]-)?(\\d{4,8})\\b",
+        "(?:otp|(?:verification|confirmation|security|login|log[\\s-]?in|sign[\\s-]?in|access|activation|auth(?:entication)?|recovery|reset)\\s+(?:code|pin)|\\d[\\s-]?digit\\s+(?:code|pin)|passcode|code|pin)(?:\\s+(?:for\\s+\\w+|to\\s+\\w+)){0,3}(?:\\s+is|\\s*[:#=-])?\\s*(?:[A-Z]-)?(\\d{4,8})\\b",
         RegexOption.IGNORE_CASE
     )
 
-    // Pattern C: Google SMS Retriever "<#> 5731 ..."
-    private val smsRetrieverRegex = Regex("<#>[^\\d]{0,24}\\b(\\d{4,8})\\b")
+    // Pattern C: Google SMS Retriever "<#> 5731 ..." (handles optional punctuation, colon, or newline after <#>)
+    private val smsRetrieverRegex = Regex("(?:<#>|&lt;#&gt;)(?:[^\\d\\n]{0,24}|\\s+)\\b(\\d{4,8})\\b", RegexOption.IGNORE_CASE)
 
     // Pattern D: Fallback standalone 4–8 digit token (inline)
     private val standaloneCodeRegex = Regex(
@@ -103,7 +126,7 @@ object SmsIntelligenceEngine {
 
     // Secondary Multi-Line Fallback Engine Regexes (for multi-line SMS where OTP sits at the end of the body)
     private val softAuthContextRegex = Regex(
-        "\\b(otp|one[\\s-]?time|verif(?:y|ication)|passcode|pin|login|sign[\\s-]?in|auth(?:enticat(?:e|ion))?|do\\s+not\\s+share|never\\s+share|valid\\s+for\\s+\\d+\\s*(?:min|sec)|expires?\\s+in\\s+\\d+)\\b",
+        "\\b(otp|one[\\s-]?time|verif(?:y|ication)|passcode|pin|login|sign[\\s-]?in|auth(?:enticat(?:e|ion))?|do\\s+not\\s+share|never\\s+share|valid\\s+for\\s+\\d+\\s*(?:min(?:ute)?s?|sec(?:ond)?s?)|expires?\\s+in\\s+\\d+)\\b",
         RegexOption.IGNORE_CASE
     )
     private val shortDoNotShareOtpRegex = Regex(
@@ -423,7 +446,9 @@ object SmsIntelligenceEngine {
         bankPatterns.firstOrNull { it.first.containsMatchIn(address) }?.let { return it.second }
         val norm = normalizeAddress(address)
         return when {
-            norm.contains("JIOHTR", true) || norm.contains("HOTSTR", true) -> "JioHotstar"
+            norm.contains("JIOHTR", true) || norm.contains("JIOHOT", true) ||
+                norm.contains("JIHTR", true) || norm.contains("JIHOTS", true) ||
+                norm.contains("HOTSTR", true) || norm.contains("HOTSTA", true) -> "JioHotstar"
             norm.contains("NETMED", true) -> "Netmeds"
             norm.contains("PRMILK", true) -> "Provilac"
             norm.contains("INDIGO", true) -> "IndiGo Airlines"
@@ -436,12 +461,19 @@ object SmsIntelligenceEngine {
             norm.contains("MYNTRA", true) -> "Myntra"
             norm.contains("FLIPKT", true) -> "Flipkart"
             norm.contains("GOOGLE", true) -> "Google"
+            norm.contains("FYERS", true) -> "FYERS"
             else -> address
         }
     }
 
-    fun extractOtpCode(body: String): String? {
+    fun extractOtpCode(rawBody: String): String? {
+        val body = invisibleCharRegex.replace(rawBody.replace('\u00A0', ' '), "")
         val hasPrimaryKeyword = otpKeywordRegex.containsMatchIn(body)
+        val hasInlineCodeAuthContext = !nonOtpCodeContextRegex.containsMatchIn(body) && (
+            (genericCodeWordRegex.containsMatchIn(body) && inlineAuthActionRegex.containsMatchIn(body)) ||
+                directImperativeOtpRegex.containsMatchIn(body)
+            )
+        val hasStrongInlineContext = hasPrimaryKeyword || hasInlineCodeAuthContext
         val isMultiLine = body.contains('\n') || body.contains('\r')
         val hasSoftMultiLineContext = isMultiLine && softAuthContextRegex.containsMatchIn(body)
         val hasShortDoNotShareContext = body.length <= 80 &&
@@ -449,19 +481,27 @@ object SmsIntelligenceEngine {
             !stripUrlRegex.containsMatchIn(body) &&
             !currencyPrecededRegex.containsMatchIn(body)
 
-        if (!hasPrimaryKeyword && !hasSoftMultiLineContext && !hasShortDoNotShareContext) return null
+        if (!hasStrongInlineContext && !hasSoftMultiLineContext && !hasShortDoNotShareContext) return null
 
         // Primary Engine: High-precision inline context matches
-        if (hasPrimaryKeyword) {
+        if (hasStrongInlineContext) {
+            directImperativeOtpRegex.find(body)?.groupValues?.getOrNull(1)?.let { candidate ->
+                if (isValidOtpCandidate(candidate, body)) return candidate
+            }
+
             otpBeforeContextRegex.find(body)?.groupValues?.getOrNull(1)?.let { candidate ->
                 if (isValidOtpCandidate(candidate, body)) return candidate
             }
 
-            otpAfterContextRegex.find(body)?.groupValues?.getOrNull(1)?.let { candidate ->
+            smsRetrieverRegex.find(body)?.groupValues?.getOrNull(1)?.let { candidate ->
                 if (isValidOtpCandidate(candidate, body)) return candidate
             }
 
-            smsRetrieverRegex.find(body)?.groupValues?.getOrNull(1)?.let { candidate ->
+            for (match in otpAfterContextRegex.findAll(body)) {
+                val prefixStart = (match.range.first - 20).coerceAtLeast(0)
+                val prefixWindow = body.substring(prefixStart, match.range.first)
+                if (excludedCodeModifierRegex.containsMatchIn(prefixWindow)) continue
+                val candidate = match.groupValues.getOrNull(1) ?: continue
                 if (isValidOtpCandidate(candidate, body)) return candidate
             }
         }
@@ -471,8 +511,8 @@ object SmsIntelligenceEngine {
             extractMultilineTrailingOtp(body)?.let { return it }
         }
 
-        // Final Inline Fallback (when strong primary OTP keywords or short "Do Not Share" context are present)
-        if (hasPrimaryKeyword || hasShortDoNotShareContext) {
+        // Final Inline Fallback (when strong inline OTP context or short "Do Not Share" context are present)
+        if (hasStrongInlineContext || hasShortDoNotShareContext) {
             for (match in standaloneCodeRegex.findAll(body)) {
                 val candidate = match.groupValues[1]
                 if (isExcludedNumberContext(body, match.range.first, candidate)) continue

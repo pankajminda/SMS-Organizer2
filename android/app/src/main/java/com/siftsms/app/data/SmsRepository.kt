@@ -609,10 +609,10 @@ class SmsRepository(
                     }
 
                     val existingCached = cachedMap[id]
-                    // On parser version upgrades, re-parse the newest 60 SMS plus any cached PERSONAL or PROMOTIONS rows
+                    // On parser version upgrades, re-parse the newest 200 SMS plus any cached PERSONAL or PROMOTIONS rows
                     // inline for instant accuracy on launch, deferring remaining older rows to background worker.
                     val shouldUseCached = existingCached != null &&
-                        (!forceReparse || (count >= 60 &&
+                        (!forceReparse || (count >= 200 &&
                             existingCached.detectedCategory != SmsCategory.PERSONAL &&
                             existingCached.detectedCategory != SmsCategory.PROMOTIONS))
                     if (existingCached != null && forceReparse && shouldUseCached) {

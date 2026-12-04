@@ -681,7 +681,7 @@ internal fun InboxTab(
                                         )
                                     val otpTtlMs = if (isDeliveryOtp) DELIVERY_OTP_TTL_MS else STANDARD_OTP_TTL_MS
                                     val otpAgeMs = System.currentTimeMillis() - latestMsg.timestamp
-                                    if (latestOtp != null && otpAgeMs in 0L..otpTtlMs) {
+                                    if (latestOtp != null && otpAgeMs >= -5L * 60L * 1000L && otpAgeMs <= otpTtlMs) {
                                         Spacer(Modifier.height(4.dp))
                                         Surface(
                                             shape = RoundedCornerShape(8.dp),

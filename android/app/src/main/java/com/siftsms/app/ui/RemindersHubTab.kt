@@ -35,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,6 +76,8 @@ private data class ReminderMetrics(
     val travelCount: Int = 0,
     val deliveryCount: Int = 0
 )
+
+private val whitespaceCollapseRegex = Regex("\\s+")
 
 private fun computeRelativeCountdown(dueDateStr: String?): String? {
     if (dueDateStr.isNullOrBlank()) return null
@@ -212,37 +216,22 @@ fun RemindersHubTab(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
         item(key = "reminders-kpi") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ReminderStatCard(
-                    label = "Bills Due",
-                    value = "${metrics.billsCount}",
-                    valueColor = Color(0xFFB45309),
-                    modifier = Modifier.weight(1f)
-                )
-                ReminderStatCard(
-                    label = "Travel & Pkg",
-                    value = "${metrics.activeTravelAndDeliveries}",
-                    valueColor = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(1f)
-                )
-                ReminderStatCard(
-                    label = "Done",
-                    value = "${metrics.completedCount}",
-                    valueColor = Color(0xFF059669),
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            ReminderSummaryStrip(
+                billsDue = metrics.billsCount,
+                travelAndPkg = metrics.activeTravelAndDeliveries,
+                completed = metrics.completedCount
+            )
         }
 
         item(key = "reminders-filters") {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(vertical = 1.dp)
+            ) {
                 items(ReminderFilterTab.entries) { tab ->
                     val isSelected = selectedTab == tab
                     val count = when (tab) {
@@ -255,24 +244,24 @@ fun RemindersHubTab(
                     FilterChip(
                         selected = isSelected,
                         onClick = { selectedTab = tab },
-                        modifier = Modifier.height(32.dp),
-                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.height(30.dp),
+                        shape = RoundedCornerShape(9.dp),
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                            containerColor = MaterialTheme.colorScheme.surface,
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                             labelColor = MaterialTheme.colorScheme.onSurfaceVariant
                         ),
                         border = FilterChipDefaults.filterChipBorder(
                             enabled = true,
                             selected = isSelected,
-                            borderColor = MaterialTheme.colorScheme.outlineVariant,
-                            selectedBorderColor = MaterialTheme.colorScheme.primary
+                            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                            selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
                         ),
                         label = {
                             Text(
                                 text = if (count > 0) "${tab.label} ($count)" else tab.label,
-                                fontSize = 12.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                 maxLines = 1
                             )
@@ -286,44 +275,48 @@ fun RemindersHubTab(
             item(key = "reminders-empty") {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 36.dp),
+                            .padding(horizontal = 24.dp, vertical = 30.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier.size(48.dp)
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                            modifier = Modifier.size(42.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Outlined.CheckCircle,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(21.dp)
                                 )
                             }
                         }
+                        Spacer(Modifier.height(2.dp))
                         Text(
                             text = "All caught up",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = if (selectedTab == ReminderFilterTab.COMPLETED) {
                                 "Reminders you mark as paid or done will appear here."
                             } else {
-                                "Upcoming bills, flights, train PNRs, and package deliveries extracted from your SMS will show up here automatically."
+                                "Upcoming bills, flights, train PNRs, and package deliveries detected from SMS appear here automatically."
                             },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            fontSize = 12.5.sp,
+                            lineHeight = 18.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
@@ -356,37 +349,85 @@ fun RemindersHubTab(
 }
 
 @Composable
-private fun ReminderStatCard(
+private fun ReminderSummaryStrip(
+    billsDue: Int,
+    travelAndPkg: Int,
+    completed: Int
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ReminderSummaryCell(
+                label = "Bills Due",
+                value = "$billsDue",
+                valueColor = if (billsDue > 0) Color(0xFFB45309) else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            VerticalDivider(
+                modifier = Modifier.height(26.dp),
+                thickness = 0.75.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
+            )
+            ReminderSummaryCell(
+                label = "Travel & Pkg",
+                value = "$travelAndPkg",
+                valueColor = if (travelAndPkg > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            VerticalDivider(
+                modifier = Modifier.height(26.dp),
+                thickness = 0.75.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
+            )
+            ReminderSummaryCell(
+                label = "Done",
+                value = "$completed",
+                valueColor = if (completed > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReminderSummaryCell(
     label: String,
     value: String,
     valueColor: Color,
     modifier: Modifier = Modifier
 ) {
-    Card(
-        modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    Column(
+        modifier = modifier.padding(horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(1.dp)
     ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Text(
-                text = label,
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(3.dp))
-            Text(
-                text = value,
-                fontSize = 16.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-                color = valueColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        Text(
+            text = value,
+            fontSize = 15.5.sp,
+            lineHeight = 19.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.SemiBold,
+            color = valueColor,
+            maxLines = 1
+        )
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
+            fontWeight = FontWeight.Normal,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -414,9 +455,9 @@ private fun SmartReminderCard(
     val cardTitle = remember(msg.id, m.reminderTitle, trainInfo, flightInfo) {
         when {
             type == ReminderType.TRAIN && trainInfo?.fromStation != null && trainInfo.toStation != null ->
-                "${trainInfo.fromStation} - ${trainInfo.toStation}"
+                "${trainInfo.fromStation} → ${trainInfo.toStation}"
             type == ReminderType.FLIGHT && flightInfo?.fromCode != null && flightInfo.toCode != null ->
-                "${flightInfo.fromCode} - ${flightInfo.toCode}"
+                "${flightInfo.fromCode} → ${flightInfo.toCode}"
             else -> m.reminderTitle ?: "Reminder"
         }
     }
@@ -434,41 +475,57 @@ private fun SmartReminderCard(
     val dueLabel = m.reminderDueDate?.takeIf { it.isNotBlank() } ?: formatShortTime(msg.timestamp)
     val countdown = remember(dueLabel) { computeRelativeCountdown(dueLabel) }
     val pnrOrRef = trainInfo?.pnr ?: flightInfo?.pnr ?: m.reminderRefCode?.takeIf { it.isNotBlank() }
+    val cleanPreview = remember(msg.id, msg.body) {
+        msg.body.replace(whitespaceCollapseRegex, " ").trim()
+    }
+    val formattedTime = remember(msg.timestamp) { formatShortTime(msg.timestamp) }
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable { onCardClick() },
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // Header row: tinted circular icon badge + title/subtitle + right-aligned amount/date
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
-                    modifier = Modifier.weight(1f).padding(end = 10.dp),
-                    verticalAlignment = Alignment.Top,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(
-                        imageVector = visual.icon,
-                        contentDescription = null,
-                        tint = visual.accentColor,
-                        modifier = Modifier.padding(top = 2.dp).size(20.dp)
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Surface(
+                        shape = CircleShape,
+                        color = visual.tintBg,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = visual.icon,
+                                contentDescription = null,
+                                tint = visual.accentColor,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(
                             text = cardTitle,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            lineHeight = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
                             textDecoration = if (completed) TextDecoration.LineThrough else TextDecoration.None,
                             color = if (completed) MaterialTheme.colorScheme.onSurfaceVariant
                             else MaterialTheme.colorScheme.onSurface,
@@ -477,7 +534,8 @@ private fun SmartReminderCard(
                         )
                         Text(
                             text = cardSubtitle,
-                            fontSize = 12.5.sp,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -485,7 +543,10 @@ private fun SmartReminderCard(
                     }
                 }
 
-                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
                     val hasBillAmount = type == ReminderType.BILL && m.reminderAmount != null && m.reminderAmount > 0.0
                     Text(
                         text = if (hasBillAmount) {
@@ -493,106 +554,148 @@ private fun SmartReminderCard(
                         } else {
                             dueLabel
                         },
-                        fontSize = 14.sp,
+                        fontSize = if (hasBillAmount) 14.sp else 12.5.sp,
+                        lineHeight = 18.sp,
                         fontFamily = if (hasBillAmount) FontFamily.Monospace else FontFamily.Default,
-                        fontWeight = if (hasBillAmount) FontWeight.Medium else FontWeight.Normal,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (completed) MaterialTheme.colorScheme.onSurfaceVariant
+                        else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         softWrap = false
                     )
                     val rightSub = when {
                         hasBillAmount -> countdown?.let { "$dueLabel · $it" } ?: dueLabel
                         countdown != null -> countdown
-                        else -> formatShortTime(msg.timestamp)
+                        else -> formattedTime
                     }
+                    val isUrgentCountdown = !completed && (countdown == "Today" || countdown == "Tomorrow" || countdown?.endsWith("ago") == true)
                     Text(
                         text = rightSub,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Normal,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = if (isUrgentCountdown) FontWeight.Medium else FontWeight.Normal,
+                        color = if (isUrgentCountdown) Color(0xFFB45309)
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         softWrap = false
                     )
                 }
             }
 
+            // Full-width content row: either scannable PNR strip for travel, or 2-line SMS preview
+            if ((type == ReminderType.TRAIN || type == ReminderType.FLIGHT) && !pnrOrRef.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(9.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(9.dp))
+                        .clickable { onCopyRef(pnrOrRef) }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "PNR",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = pnrOrRef,
+                                fontSize = 13.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.5.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.ContentCopy,
+                                contentDescription = "Copy PNR",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "Copy",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    text = cleanPreview,
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            // Footer row: quiet sender metadata + compact tonal action button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(
-                    modifier = Modifier.weight(1f).padding(end = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    if ((type == ReminderType.TRAIN || type == ReminderType.FLIGHT) && !pnrOrRef.isNullOrBlank()) {
-                        Text(
-                            text = "PNR",
-                            fontSize = 11.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable { onCopyRef(pnrOrRef) }
-                        ) {
-                            Text(
-                                text = pnrOrRef,
-                                fontSize = 14.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Icon(
-                                imageVector = Icons.Outlined.ContentCopy,
-                                contentDescription = "Copy PNR",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(13.dp)
-                            )
-                        }
-                    } else {
-                        Text(
-                            text = msg.address,
-                            fontSize = 11.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = msg.body.replace('\n', ' '),
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                Text(
+                    text = "${msg.address} · $formattedTime",
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 10.dp)
+                )
 
                 val ctaLabel = when {
                     completed -> "Done"
-                    type == ReminderType.BILL -> "Mark Paid"
+                    type == ReminderType.BILL -> "Mark paid"
                     type == ReminderType.FLIGHT -> "Check-in"
-                    type == ReminderType.TRAIN -> "Track Train"
+                    type == ReminderType.TRAIN -> "Track train"
                     else -> "View SMS"
                 }
-                val doneGreen = Color(0xFF059669)
+                val ctaContainer = if (completed) {
+                    MaterialTheme.colorScheme.tertiaryContainer
+                } else {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                }
+                val ctaContent = if (completed) {
+                    MaterialTheme.colorScheme.tertiary
+                } else {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                }
+
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = if (completed) doneGreen.copy(alpha = 0.12f) else Color.Transparent,
-                    border = BorderStroke(
-                        1.dp,
-                        if (completed) doneGreen else MaterialTheme.colorScheme.primary
-                    ),
+                    shape = RoundedCornerShape(15.dp),
+                    color = ctaContainer,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(15.dp))
                         .clickable {
                             if (completed) onToggleComplete() else onPrimaryCta()
                         }
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -600,15 +703,15 @@ private fun SmartReminderCard(
                             Icon(
                                 imageVector = Icons.Outlined.Check,
                                 contentDescription = null,
-                                tint = doneGreen,
-                                modifier = Modifier.size(14.dp)
+                                tint = ctaContent,
+                                modifier = Modifier.size(13.dp)
                             )
                         }
                         Text(
                             text = ctaLabel,
-                            fontSize = 12.5.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
-                            color = if (completed) doneGreen else MaterialTheme.colorScheme.primary,
+                            color = ctaContent,
                             maxLines = 1,
                             softWrap = false
                         )
@@ -629,15 +732,15 @@ private fun reminderVisualStyle(type: ReminderType, completed: Boolean): Reminde
     if (completed) {
         return ReminderVisualStyle(
             icon = Icons.Outlined.CheckCircle,
-            accentColor = Color(0xFF059669),
-            tintBg = Color(0xFF059669).copy(alpha = 0.13f)
+            accentColor = Color(0xFF188038),
+            tintBg = Color(0xFF188038).copy(alpha = 0.12f)
         )
     }
     return when (type) {
         ReminderType.FLIGHT -> ReminderVisualStyle(
             icon = Icons.Outlined.Flight,
-            accentColor = Color(0xFF2563EB),
-            tintBg = Color(0xFF2563EB).copy(alpha = 0.12f)
+            accentColor = Color(0xFF1A73E8),
+            tintBg = Color(0xFF1A73E8).copy(alpha = 0.12f)
         )
         ReminderType.TRAIN -> ReminderVisualStyle(
             icon = Icons.Outlined.Train,

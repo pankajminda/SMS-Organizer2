@@ -335,9 +335,9 @@ class SmsMlClassifier(private val context: Context? = null) {
 
         // Structured extraction signals (high-precision features)
         if (input.hasOtp) {
-            add(logits, SmsCategory.TRANSACTIONS, 4.4)
-            add(logits, SmsCategory.PROMOTIONS, -2.5)
-            add(logits, SmsCategory.SPAM, -2.0)
+            add(logits, SmsCategory.TRANSACTIONS, 6.8)
+            add(logits, SmsCategory.PROMOTIONS, -3.5)
+            add(logits, SmsCategory.SPAM, -3.5)
         }
         if (input.hasTransaction) {
             add(logits, SmsCategory.TRANSACTIONS, 4.8)

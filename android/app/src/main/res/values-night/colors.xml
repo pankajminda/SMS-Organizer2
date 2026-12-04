@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="notif_text_primary">#F9FAFB</color>
-    <color name="notif_text_secondary">#D1D5DB</color>
+    <color name="notif_text_primary">#F3F4F6</color>
+    <color name="notif_text_secondary">#B0B6BE</color>
     <color name="notif_divider">#374151</color>
     <color name="notif_action_blue">#60A5FA</color>
-    <color name="notif_icon_muted">#9CA3AF</color>
+    <color name="notif_icon_muted">#9AA0A6</color>
     <color name="notif_debit_red">#F87171</color>
     <color name="notif_credit_green">#4ADE80</color>
     <color name="notif_balance_blue">#60A5FA</color>

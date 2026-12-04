@@ -20,17 +20,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ConfirmationNumber
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Forum
-import androidx.compose.material.icons.filled.LocalOffer
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.LocalOffer
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,21 +41,41 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.siftsms.app.data.SmsCategory
 import com.siftsms.app.data.SmsRecord
 import kotlinx.coroutines.delay
+import java.util.Locale
+
+private val offerWhitespaceRegex = Regex("\\s+")
+private val offerAcronymWords = setOf("UPI", "EMI", "INR", "RS", "BOGO", "VIP", "CASHBACK", "FREE")
+
+private fun formatOfferHeadline(raw: String): String {
+    val trimmed = raw.replace(offerWhitespaceRegex, " ").trim()
+    if (trimmed.isEmpty()) return "Special Offer"
+    val letters = trimmed.filter { it.isLetter() }
+    val isMostlyAllCaps = letters.length >= 6 && letters.all { it.isUpperCase() }
+    if (!isMostlyAllCaps) return trimmed
+    return trimmed
+        .split(' ')
+        .mapIndexed { idx, word ->
+            val clean = word.uppercase(Locale.US)
+            when {
+                clean in offerAcronymWords && clean.length <= 4 -> clean
+                idx == 0 -> word.lowercase(Locale.US).replaceFirstChar { it.titlecase(Locale.US) }
+                else -> word.lowercase(Locale.US)
+            }
+        }
+        .joinToString(" ")
+}
 
 @Composable
 fun OffersVaultTab(
@@ -108,7 +124,7 @@ fun OffersVaultTab(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Search Bar + "With Code" quick toggle (matches Inbox header density)
+        // Compact search pill + tonal "Codes" filter chip
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -117,18 +133,23 @@ fun OffersVaultTab(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                modifier = Modifier.weight(1f).height(38.dp)
+                shape = RoundedCornerShape(19.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(38.dp)
             ) {
                 Row(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Search,
+                        imageVector = Icons.Outlined.Search,
                         contentDescription = null,
-                        modifier = Modifier.size(17.dp),
+                        modifier = Modifier.size(16.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.width(8.dp))
@@ -139,7 +160,7 @@ fun OffersVaultTab(
                         if (searchQuery.isEmpty()) {
                             Text(
                                 text = "Search brand or coupon code",
-                                fontSize = 13.5.sp,
+                                fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -150,7 +171,7 @@ fun OffersVaultTab(
                             onValueChange = { searchQuery = it },
                             singleLine = true,
                             textStyle = TextStyle(
-                                fontSize = 13.5.sp,
+                                fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurface
                             ),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -163,7 +184,7 @@ fun OffersVaultTab(
                             modifier = Modifier.size(26.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.Close,
+                                imageVector = Icons.Outlined.Close,
                                 contentDescription = "Clear search",
                                 modifier = Modifier.size(15.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -175,8 +196,13 @@ fun OffersVaultTab(
 
             Surface(
                 shape = RoundedCornerShape(19.dp),
-                color = if (withCodeOnly) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                color = if (withCodeOnly) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(
+                    0.75.dp,
+                    if (withCodeOnly) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                    else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                ),
                 modifier = Modifier
                     .height(38.dp)
                     .clip(RoundedCornerShape(19.dp))
@@ -189,17 +215,17 @@ fun OffersVaultTab(
                 ) {
                     if (withCodeOnly) {
                         Icon(
-                            imageVector = Icons.Filled.Check,
+                            imageVector = Icons.Outlined.Check,
                             contentDescription = null,
                             modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.onPrimary
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                     Text(
                         text = "Codes",
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (withCodeOnly) MaterialTheme.colorScheme.onPrimary
+                        fontSize = 12.sp,
+                        fontWeight = if (withCodeOnly) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (withCodeOnly) MaterialTheme.colorScheme.onPrimaryContainer
                         else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -208,37 +234,25 @@ fun OffersVaultTab(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
             if (allActiveOffers.isNotEmpty()) {
                 item(key = "offers-summary") {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.ConfirmationNumber,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "${allActiveOffers.size} active deal(s) · $codeCount coupon code(s) ready to copy",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
+                    val dealWord = if (allActiveOffers.size == 1) "deal" else "deals"
+                    val summaryText = buildString {
+                        append("${allActiveOffers.size} active $dealWord")
+                        if (codeCount > 0) {
+                            append(" · $codeCount with coupon code")
                         }
                     }
+                    Text(
+                        text = summaryText,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Normal,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
+                    )
                 }
             }
 
@@ -246,40 +260,44 @@ fun OffersVaultTab(
                 item(key = "offers-empty") {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 24.dp, vertical = 36.dp),
+                                .padding(horizontal = 24.dp, vertical = 30.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.size(48.dp)
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                                modifier = Modifier.size(42.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = Icons.Filled.LocalOffer,
+                                        imageVector = Icons.Outlined.LocalOffer,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(22.dp)
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
+                            Spacer(Modifier.height(2.dp))
                             Text(
                                 text = if (searchQuery.isNotBlank() || withCodeOnly) "No matching offers" else "No active offers yet",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Coupon codes and brand deals detected from your promotional SMS will appear here automatically.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = "Coupon codes and brand deals detected from promotional SMS will appear here automatically.",
+                                fontSize = 12.5.sp,
+                                lineHeight = 18.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
                             )
                         }
                     }
@@ -312,62 +330,68 @@ private fun OfferTicketCard(
 ) {
     val m = msg.meta
     val brand = m.offerBrand?.takeIf { it.isNotBlank() } ?: msg.senderName
-    val discount = m.offerDiscount?.takeIf { it.isNotBlank() } ?: "Special Offer"
+    val discount = remember(msg.id, m.offerDiscount) {
+        formatOfferHeadline(m.offerDiscount?.takeIf { it.isNotBlank() } ?: "Special Offer")
+    }
     val expiry = m.offerExpires?.takeIf { it.isNotBlank() } ?: "Limited time"
     val code = m.offerCode?.takeIf { it.isNotBlank() }
     val avatarColor = remember(brand) { pickSenderAvatarColor(brand) }
     val initials = remember(brand) { senderInitials(brand) }
     val formattedTime = remember(msg.timestamp) { formatShortTime(msg.timestamp) }
-    val dashPathEffect = remember { PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f) }
+    val cleanBody = remember(msg.id, msg.body) {
+        msg.body.replace(offerWhitespaceRegex, " ").trim()
+    }
     var expanded by remember(msg.id) { mutableStateOf(false) }
-
-    val dashColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-    val copiedGreen = Color(0xFF059669)
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            // Top Brand Row + Dismiss
+            // Compact Brand Header + subtle Dismiss icon
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    shape = RoundedCornerShape(11.dp),
+                    shape = CircleShape,
                     color = avatarColor,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(30.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
                             text = initials,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
                             color = Color.White
                         )
                     }
                 }
 
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(9.dp))
 
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
                     Text(
                         text = brand,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 13.5.sp,
+                        lineHeight = 17.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "$expiry · $formattedTime",
                         fontSize = 11.5.sp,
+                        lineHeight = 15.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -376,103 +400,105 @@ private fun OfferTicketCard(
 
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(28.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.DeleteOutline,
+                        imageVector = Icons.Outlined.Close,
                         contentDescription = "Dismiss offer",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(19.dp)
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
 
-            // Bold Deal Headline
+            // Proportional Deal Headline
             Text(
                 text = discount,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = (-0.2).sp,
-                color = MaterialTheme.colorScheme.onSurface
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
 
-            // Message Body (tap to expand if truncated)
+            // Scannable 2-line SMS body preview (tap to expand)
             Text(
-                text = msg.body,
-                style = MaterialTheme.typography.bodySmall,
+                text = cleanBody,
+                fontSize = 12.5.sp,
+                lineHeight = 17.5.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = if (expanded) Int.MAX_VALUE else 3,
+                maxLines = if (expanded) Int.MAX_VALUE else 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.clickable { expanded = !expanded }
             )
 
-            // Perforated / Dashed Coupon Code Ticket Strip
+            // Sleek single-line Coupon Code strip (rendered only when a coupon code is present)
             if (code != null) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .drawWithContent {
-                            drawContent()
-                            val stroke = Stroke(
-                                width = 1.2.dp.toPx(),
-                                pathEffect = dashPathEffect
-                            )
-                            drawRoundRect(
-                                color = dashColor,
-                                cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
-                                style = stroke
-                            )
-                        }
+                        .clip(RoundedCornerShape(10.dp))
                         .clickable { onCopyCode(code) }
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                            .padding(start = 11.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Text(
-                                text = "COUPON CODE",
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.8.sp,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
+                                text = "Code",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
                                 text = code,
-                                fontSize = 15.sp,
+                                fontSize = 13.sp,
                                 fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 1.sp,
-                                color = MaterialTheme.colorScheme.primary
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.6.sp,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
                         Surface(
-                            shape = RoundedCornerShape(9.dp),
-                            color = if (isCopied) copiedGreen else MaterialTheme.colorScheme.primary
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (isCopied) MaterialTheme.colorScheme.tertiaryContainer
+                            else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Icon(
-                                    imageVector = if (isCopied) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                                    imageVector = if (isCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
                                     contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                    tint = Color.White
+                                    modifier = Modifier.size(13.dp),
+                                    tint = if (isCopied) MaterialTheme.colorScheme.tertiary
+                                    else MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                                 Text(
-                                    text = if (isCopied) "Copied!" else "Copy",
-                                    fontSize = 12.sp,
+                                    text = if (isCopied) "Copied" else "Copy",
+                                    fontSize = 11.5.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color.White
+                                    color = if (isCopied) MaterialTheme.colorScheme.tertiary
+                                    else MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             }
                         }
@@ -480,46 +506,35 @@ private fun OfferTicketCard(
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-
-            // Footer: No code hint + View SMS button
+            // Quiet Footer Row: sender address on left + clean "View SMS" text action on right
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 1.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (code != null) "Tap code above to copy" else "No coupon code required",
+                    text = msg.address,
                     fontSize = 11.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 10.dp)
                 )
 
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                Text(
+                    text = "View SMS",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .clickable { onOpenSms() }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Forum,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = "View SMS",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
+                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                )
             }
         }
     }

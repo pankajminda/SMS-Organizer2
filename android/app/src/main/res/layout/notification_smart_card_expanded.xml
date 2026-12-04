@@ -2,9 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="vertical"
-    android:paddingTop="2dp"
-    android:paddingBottom="2dp">
+    android:orientation="vertical">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -29,11 +27,11 @@
                     android:id="@+id/notif_card_highlight"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
                     android:includeFontPadding="false"
                     android:maxLines="1"
                     android:textColor="@color/notif_reminder_amber"
-                    android:textSize="17sp"
-                    android:textStyle="bold" />
+                    android:textSize="15.5sp" />
 
                 <TextView
                     android:id="@+id/notif_card_title"
@@ -42,38 +40,40 @@
                     android:layout_marginStart="6dp"
                     android:layout_weight="1"
                     android:ellipsize="end"
+                    android:fontFamily="sans-serif"
                     android:includeFontPadding="false"
                     android:maxLines="1"
                     android:textColor="@color/notif_text_primary"
-                    android:textSize="16sp" />
+                    android:textSize="14.5sp" />
             </LinearLayout>
 
             <TextView
                 android:id="@+id/notif_card_subtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
+                android:layout_marginTop="2dp"
                 android:ellipsize="end"
+                android:fontFamily="sans-serif"
+                android:includeFontPadding="false"
                 android:maxLines="1"
                 android:textColor="@color/notif_text_secondary"
-                android:textSize="13sp" />
+                android:textSize="11.5sp" />
         </LinearLayout>
 
         <ImageView
             android:id="@+id/notif_card_icon"
             android:layout_width="24dp"
             android:layout_height="24dp"
-            android:layout_gravity="top|end"
-            android:layout_marginTop="1dp"
+            android:layout_gravity="center_vertical"
             android:contentDescription="Message category"
             android:src="@drawable/ic_notif_reminder" />
     </LinearLayout>
 
     <ImageView
         android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:layout_marginTop="8dp"
-        android:layout_marginBottom="6dp"
+        android:layout_height="0.75dp"
+        android:layout_marginTop="7dp"
+        android:layout_marginBottom="5dp"
         android:background="@color/notif_divider"
         android:contentDescription="@null" />
 
@@ -82,9 +82,10 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:ellipsize="end"
+        android:fontFamily="sans-serif"
         android:lineSpacingExtra="2dp"
         android:maxLines="4"
         android:textColor="@color/notif_text_secondary"
-        android:textSize="13sp" />
+        android:textSize="12sp" />
 
 </LinearLayout>

@@ -201,7 +201,8 @@ object SmsNotificationManager {
                 else -> CHANNEL_PERSONAL
             }
             val publicVersion = NotificationCompat.Builder(context, channelId)
-                .setSmallIcon(android.R.drawable.sym_action_chat)
+                .setSmallIcon(R.drawable.ic_stat_sms)
+            .setColor(0xFF1A73E8.toInt())
                 .setContentTitle("OpenSMS Organizer")
                 .setContentText("Sensitive message hidden · Unlock to view")
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
@@ -267,7 +268,8 @@ object SmsNotificationManager {
         )
 
         val builder = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
-            .setSmallIcon(android.R.drawable.sym_action_chat)
+            .setSmallIcon(R.drawable.ic_stat_sms)
+            .setColor(0xFF1A73E8.toInt())
             .setContentTitle(title)
             .setContentText(subtitle)
             .setStyle(NotificationCompat.BigTextStyle().bigText(subtitle))
@@ -280,7 +282,8 @@ object SmsNotificationManager {
 
         if (hideSensitiveOnLockScreen && remType == ReminderType.BILL && msg.meta.reminderAmount != null) {
             val publicVersion = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
-                .setSmallIcon(android.R.drawable.sym_action_chat)
+                .setSmallIcon(R.drawable.ic_stat_sms)
+            .setColor(0xFF1A73E8.toInt())
                 .setContentTitle("Upcoming bill reminder")
                 .setContentText("Unlock to view bill details")
                 .build()
@@ -307,7 +310,8 @@ object SmsNotificationManager {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val summary = NotificationCompat.Builder(context, CHANNEL_PERSONAL)
-            .setSmallIcon(android.R.drawable.sym_action_chat)
+            .setSmallIcon(R.drawable.ic_stat_sms)
+            .setColor(0xFF1A73E8.toInt())
             .setContentTitle("OpenSMS Organizer")
             .setContentText("New messages")
             .setStyle(
@@ -374,7 +378,8 @@ object SmsNotificationManager {
         }
 
         return NotificationCompat.Builder(context, CHANNEL_TRANSACTIONS)
-            .setSmallIcon(android.R.drawable.sym_action_chat)
+            .setSmallIcon(R.drawable.ic_stat_sms)
+            .setColor(0xFF1A73E8.toInt())
             .setContentTitle(otpCode)
             .setContentText(senderLabel)
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
@@ -478,7 +483,8 @@ object SmsNotificationManager {
         )
 
         return NotificationCompat.Builder(context, CHANNEL_TRANSACTIONS)
-            .setSmallIcon(android.R.drawable.sym_action_chat)
+            .setSmallIcon(R.drawable.ic_stat_sms)
+            .setColor(0xFF1A73E8.toInt())
             .setContentTitle("$amountText $merchantText")
             .setContentText(accountLine)
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
@@ -583,7 +589,8 @@ object SmsNotificationManager {
         )
 
         return NotificationCompat.Builder(context, CHANNEL_REMINDERS)
-            .setSmallIcon(android.R.drawable.sym_action_chat)
+            .setSmallIcon(R.drawable.ic_stat_sms)
+            .setColor(0xFF1A73E8.toInt())
             .setContentTitle("$highlightText · $titleText")
             .setContentText(subtitleText)
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
@@ -641,7 +648,8 @@ object SmsNotificationManager {
         }
 
         val builder = NotificationCompat.Builder(context, CHANNEL_PROMOTIONS)
-            .setSmallIcon(android.R.drawable.sym_action_chat)
+            .setSmallIcon(R.drawable.ic_stat_sms)
+            .setColor(0xFF1A73E8.toInt())
             .setContentTitle("$discount · $brand")
             .setContentText(subtitleText)
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
@@ -727,7 +735,8 @@ object SmsNotificationManager {
         )
 
         return NotificationCompat.Builder(context, CHANNEL_PERSONAL)
-            .setSmallIcon(android.R.drawable.sym_action_chat)
+            .setSmallIcon(R.drawable.ic_stat_sms)
+            .setColor(0xFF1A73E8.toInt())
             .setContentTitle(displayName)
             .setContentText(body)
             .setStyle(messagingStyle)
@@ -757,7 +766,8 @@ object SmsNotificationManager {
             context, notifId + 2000, NotificationActionReceiver.ACTION_DELETE_SMS, notifId, smsId
         )
         return NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(android.R.drawable.sym_action_chat)
+            .setSmallIcon(R.drawable.ic_stat_sms)
+            .setColor(0xFF1A73E8.toInt())
             .setContentTitle(displayName)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))

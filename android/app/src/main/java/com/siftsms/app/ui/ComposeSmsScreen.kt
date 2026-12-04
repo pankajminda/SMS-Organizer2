@@ -13,16 +13,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -54,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -124,26 +128,27 @@ internal fun SmsComposerBar(
     modifier: Modifier = Modifier
 ) {
     var isFocused by remember { mutableStateOf(false) }
+    var isMultiline by remember { mutableStateOf(false) }
     var showScheduleTray by remember { mutableStateOf(false) }
     var armedSchedule by remember { mutableStateOf<SchedulePreset?>(null) }
     val schedulePresets = remember(showScheduleTray) { buildSchedulePresets() }
+    val multiline = isMultiline && draft.isNotEmpty()
 
     val currentSim = activeSims.getOrNull(selectedSimIndex)
     val simShortLabel = currentSim?.let { "SIM ${it.slotIndex}" } ?: "SIM 1"
     val canSwitchSim = activeSims.size > 1
 
     val segmentInfo = calculateSmsSegmentInfo(draft)
-    val charCount = segmentInfo.charCount
     val showCounter = segmentInfo.showCounter
-    val smsSegments = segmentInfo.segments
     val counterLabel = segmentInfo.label
+
+    val noFontPaddingStyle = remember { PlatformTextStyle(includeFontPadding = false) }
 
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
-            .imePadding()
+            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
@@ -269,81 +274,93 @@ internal fun SmsComposerBar(
                 }
             }
 
-            // Main composer row: unified tonal input capsule + dedicated circular Send CTA
+            // Compact, vertically centered composer row: tonal input capsule + circular Send CTA
+            val rowVerticalAlignment = if (multiline) Alignment.Bottom else Alignment.CenterVertically
+            val inputTextStyle = TextStyle(
+                fontSize = 14.sp,
+                lineHeight = 19.sp,
+                fontWeight = FontWeight.Normal,
+                color = MaterialTheme.colorScheme.onSurface,
+                platformStyle = noFontPaddingStyle
+            )
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.Bottom,
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = rowVerticalAlignment,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
                     border = if (isFocused) {
-                        BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
                     } else {
-                        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                        BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                     },
                     modifier = Modifier.weight(1f)
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 46.dp)
-                            .padding(start = 6.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.Bottom
+                            .defaultMinSize(minHeight = 40.dp)
+                            .padding(start = 5.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
+                        verticalAlignment = rowVerticalAlignment
                     ) {
-                        // Compact tactile SIM switcher pill inside input capsule
+                        // Compact SIM switcher pill aligned to capsule centerline
                         Surface(
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(
-                                0.8.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                                0.75.dp,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
                             ),
                             modifier = Modifier
-                                .padding(bottom = 3.dp)
-                                .height(32.dp)
-                                .clip(RoundedCornerShape(18.dp))
+                                .padding(bottom = if (multiline) 3.dp else 0.dp)
+                                .height(28.dp)
+                                .clip(RoundedCornerShape(14.dp))
                                 .clickable(enabled = canSwitchSim) { onCycleSim() }
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 9.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(3.5.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.SimCard,
                                     contentDescription = null,
-                                    modifier = Modifier.size(13.dp),
+                                    modifier = Modifier.size(12.dp),
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
                                     text = simShortLabel,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    style = TextStyle(
+                                        fontSize = 11.sp,
+                                        lineHeight = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        platformStyle = noFontPaddingStyle
+                                    ),
                                     maxLines = 1,
                                     softWrap = false
                                 )
                             }
                         }
 
-                        // Borderless auto-growing SMS text input
+                        // Borderless auto-growing SMS text input with matched placeholder baseline
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .defaultMinSize(minHeight = 38.dp)
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
                             contentAlignment = Alignment.CenterStart
                         ) {
                             if (draft.isEmpty()) {
                                 Text(
                                     text = placeholder,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Normal,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                    style = inputTextStyle.copy(
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                                    ),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -352,13 +369,11 @@ internal fun SmsComposerBar(
                                 value = draft,
                                 onValueChange = onDraftChange,
                                 maxLines = 5,
-                                textStyle = TextStyle(
-                                    fontSize = 15.sp,
-                                    lineHeight = 20.sp,
-                                    fontWeight = FontWeight.Normal,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                ),
+                                textStyle = inputTextStyle,
                                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                onTextLayout = { layoutResult ->
+                                    isMultiline = layoutResult.lineCount > 1
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .onFocusChanged { isFocused = it.isFocused }
@@ -369,12 +384,14 @@ internal fun SmsComposerBar(
                         val scheduleActive = showScheduleTray || armedSchedule != null
                         IconButton(
                             onClick = { showScheduleTray = !showScheduleTray },
-                            modifier = Modifier.size(38.dp)
+                            modifier = Modifier
+                                .padding(bottom = if (multiline) 1.dp else 0.dp)
+                                .size(32.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Schedule,
                                 contentDescription = "Schedule SMS",
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(18.dp),
                                 tint = if (scheduleActive) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -382,7 +399,7 @@ internal fun SmsComposerBar(
                     }
                 }
 
-                // Dedicated circular primary Send / Schedule CTA button
+                // Compact circular primary Send / Schedule CTA button matching 40dp capsule height
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -390,9 +407,13 @@ internal fun SmsComposerBar(
                     if (showCounter) {
                         Text(
                             text = counterLabel,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Normal,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = TextStyle(
+                                fontSize = 10.sp,
+                                lineHeight = 12.sp,
+                                fontWeight = FontWeight.Normal,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                platformStyle = noFontPaddingStyle
+                            ),
                             maxLines = 1,
                             softWrap = false
                         )
@@ -401,9 +422,9 @@ internal fun SmsComposerBar(
                         shape = CircleShape,
                         color = if (canSend) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.surfaceVariant,
-                        shadowElevation = if (canSend) 2.dp else 0.dp,
+                        shadowElevation = if (canSend) 1.5.dp else 0.dp,
                         modifier = Modifier
-                            .size(46.dp)
+                            .size(40.dp)
                             .clip(CircleShape)
                             .clickable(enabled = canSend) {
                                 val chosen = armedSchedule
@@ -421,7 +442,9 @@ internal fun SmsComposerBar(
                                 imageVector = if (armedSchedule != null) Icons.Outlined.Schedule
                                 else Icons.AutoMirrored.Filled.Send,
                                 contentDescription = if (armedSchedule != null) "Schedule SMS" else "Send SMS",
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier
+                                    .padding(start = if (armedSchedule == null) 1.5.dp else 0.dp)
+                                    .size(18.dp),
                                 tint = if (canSend) MaterialTheme.colorScheme.onPrimary
                                 else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
                             )
@@ -478,6 +501,7 @@ fun ComposeSmsScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             Surface(
                 color = MaterialTheme.colorScheme.surface,

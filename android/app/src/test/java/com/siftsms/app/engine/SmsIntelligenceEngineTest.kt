@@ -125,7 +125,74 @@ class SmsIntelligenceEngineTest {
     }
 
     @Test
-    fun extractOtpCode_excludesYearsCurrencyAccountAndHelplineNumbers() {
+    fun extractOtpCode_handlesEnterCodeToSignInAndGenericAuthCodePatterns() {
+        assertEquals(
+            "366379",
+            SmsIntelligenceEngine.extractOtpCode(
+                "Enter the code 366379 to sign in to your FYERS account. Valid for 5 minutes."
+            )
+        )
+        assertEquals(
+            "366379",
+            SmsIntelligenceEngine.extractOtpCode("Enter the code 366379 to sign in.")
+        )
+        assertEquals(
+            "482916",
+            SmsIntelligenceEngine.extractOtpCode("Enter 482916 to sign in to your account")
+        )
+        assertEquals(
+            "918273",
+            SmsIntelligenceEngine.extractOtpCode("Your 6-digit code is 918273")
+        )
+        assertEquals(
+            "742815",
+            SmsIntelligenceEngine.extractOtpCode("Your FYERS sign-in code is 742815. Do not share.")
+        )
+        assertEquals(
+            "605129",
+            SmsIntelligenceEngine.extractOtpCode("Your FYERS code: 605129. Valid for 10 mins.")
+        )
+
+        val analyzed = SmsIntelligenceEngine.analyze(
+            smsId = 1099L,
+            address = "VM-FYERS-S",
+            senderName = null,
+            body = "Enter the code 366379 to sign in to your FYERS account.",
+            timestamp = 1_700_000_000_000L
+        )
+        assertEquals(SmsCategory.TRANSACTIONS, analyzed.category)
+        assertEquals("FYERS", analyzed.senderName)
+        assertEquals("366379", analyzed.otp?.code)
+        assertEquals("366379", analyzed.metaEntity.otpCode)
+
+        // JiHotstar / JioHotstar SMS Retriever format with Unicode non-breaking/zero-width spaces and promo history
+        val hotstarBody = "<#>\u00A05731\u200B is your JiHotstar verification code. Do not share it with anyone.\n/wAX/OsgZgE"
+        assertEquals("5731", SmsIntelligenceEngine.extractOtpCode(hotstarBody))
+        assertEquals("5731", SmsIntelligenceEngine.extractOtpCode("<#>5731 is your JiHotstar verification code."))
+        assertEquals("JioHotstar", SmsIntelligenceEngine.inferDisplayName("AX-JIOHOT-S", null))
+
+        val hotstarAnalyzed = SmsIntelligenceEngine.analyze(
+            smsId = 1100L,
+            address = "VA-JIOHTR-S",
+            senderName = null,
+            body = hotstarBody,
+            timestamp = 1_700_000_000_000L,
+            interactionProfile = SenderInteractionProfile(
+                normalizedAddress = "JIOHTR",
+                incomingCount = 20,
+                outgoingReplyCount = 0,
+                readIncomingCount = 2,
+                dismissedOfferCount = 3
+            )
+        )
+        assertEquals(SmsCategory.TRANSACTIONS, hotstarAnalyzed.category)
+        assertEquals("JioHotstar", hotstarAnalyzed.senderName)
+        assertEquals("5731", hotstarAnalyzed.otp?.code)
+        assertEquals("5731", hotstarAnalyzed.metaEntity.otpCode)
+    }
+
+    @Test
+    fun extractOtpCode_excludesYearsCurrencyAccountHelplineAndNonOtpCodes() {
         assertNull(SmsIntelligenceEngine.extractOtpCode("Your OTP statement summary for 2026 has arrived"))
         assertEquals("2026", SmsIntelligenceEngine.extractOtpCode("Your OTP is 2026. Valid for 5 mins."))
         assertNull(
@@ -134,6 +201,9 @@ class SmsIntelligenceEngineTest {
             )
         )
         assertNull(SmsIntelligenceEngine.extractOtpCode("Meet me at Gate 4520 at 6pm"))
+        assertNull(SmsIntelligenceEngine.extractOtpCode("Use promo code 5050 for 20% off when you sign in"))
+        assertNull(SmsIntelligenceEngine.extractOtpCode("Enter your postal code 411001 to verify delivery"))
+        assertNull(SmsIntelligenceEngine.extractOtpCode("Enter pin code 400001 to verify serviceability"))
     }
 
     // --- Spam Detection ---
