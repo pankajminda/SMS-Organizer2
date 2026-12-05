@@ -113,8 +113,8 @@ Your text messages contain your bank balances, one-time passwords, travel itiner
 ### Open in Android Studio
 1. Clone this repository:
    ```bash
-   git clone <your-repository-url>
-   cd <repository-folder>
+   git clone https://github.com/pankajminda/opensms-organizer-android.git
+   cd opensms-organizer-android
    ```
 2. Open the `android/` directory in Android Studio.
 3. Let Gradle sync complete, then press **Run** to install on an Android 8.0+ device or emulator.

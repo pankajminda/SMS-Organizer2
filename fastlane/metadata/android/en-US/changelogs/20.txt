@@ -1,0 +1,5 @@
+- Unified SMS Organizer-style Messages, Finance, Reminders, and Offers experience
+- Pull-to-refresh on Messages and Finance to trigger on-device re-categorization
+- Upgraded OTP and smart card notifications with compact SMS Organizer proportions
+- Improved JioHotstar and FYERS OTP extraction and OnePlus SMS composer bar alignment
+- 100% on-device privacy with zero telemetry or cloud data collection

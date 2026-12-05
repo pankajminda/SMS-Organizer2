@@ -1,0 +1,19 @@
+OpenSMS Organizer is a privacy-first, 100% on-device intelligent SMS app for Android. It replaces cluttered messaging inboxes with a calm, structured Material 3 experience while keeping every message, OTP, and financial record strictly offline on your phone.
+
+Privacy First
+- 100% on-device processing: all SMS parsing, rules, finance tracking, reminders, and machine learning run locally on your device.
+- Zero cloud servers, zero ads, and zero analytics or tracking SDKs.
+- Open source under the Apache License 2.0 so anyone can inspect and verify the code.
+
+Key Features
+- Smart 4-Bucket Inbox: Automatically sorts conversations into Personal, Transactions, Promotions, and Spam with pull-to-refresh re-categorization and dark/light themes.
+- On-Device Machine Learning: Combines deterministic DLT/bank rules with an adaptive local Naive Bayes classifier that learns from your corrections.
+- Instant OTP Actions: Detects verification codes automatically and provides one-tap Copy and Delete actions directly in the notification shade and inbox.
+- Finance Passbook: Builds an automatic expense and balance overview from bank, UPI, debit card, and credit card SMS alerts—grouped cleanly by accounts and cards with a privacy balance toggle.
+- Smart Reminders Hub: Auto-detects upcoming credit card bills, e-Mandate debits, utility dues, flights, train PNRs, and package deliveries with proactive local alerts and Mark Done / Snooze actions.
+- Offers Vault: Collects genuine promotional coupon codes and discounts while filtering out routine payment reminders and statements.
+- Security & Phishing Protection: Optional lock-screen privacy redaction for sensitive OTPs and bank alerts, plus local link safety checks for suspicious shortlinks and lookalike domains.
+- Full Default SMS App Support: Dual-SIM sending, scheduled SMS delivery, custom routing rules, swipe actions, pinning, archiving, blocking, automated OTP/promo/spam cleanup, and portable XML backup & restore.
+
+Permissions
+OpenSMS Organizer requests only the standard Android permissions needed to operate as your Default SMS Handler (SMS/MMS, Contacts for saved sender names, Phone State for Dual-SIM selection, and Notifications). None of your data ever leaves your device.

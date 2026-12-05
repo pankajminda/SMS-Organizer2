@@ -6,11 +6,11 @@ plugins {
 }
 
 android {
-    namespace = "com.siftsms.app"
+    namespace = "com.opensmsorganizer.app"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.siftsms.app"
+        applicationId = "com.opensmsorganizer.app"
         minSdk = 26
         targetSdk = 35
         versionCode = 20
@@ -47,16 +47,20 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = if (hasReleaseKeystore) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
+            if (hasReleaseKeystore) {
+                signingConfig = signingConfigs.getByName("release")
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
         }
+    }
+
+    dependenciesInfo {
+        // Required by F-Droid inclusion & reproducible build guidelines
+        includeInApk = false
+        includeInBundle = false
     }
 
     compileOptions {

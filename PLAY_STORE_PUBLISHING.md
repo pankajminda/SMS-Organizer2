@@ -8,7 +8,7 @@ This guide walks through every step required to publish **OpenSMS Organizer** as
 
 Google Play **permanently locks** an app's package ID after your very first upload.
 
-- Current value in `android/app/build.gradle.kts`: `applicationId = "com.siftsms.app"`
+- Current value in `android/app/build.gradle.kts`: `applicationId = "com.opensmsorganizer.app"`
 - If you prefer a permanent branded package ID (for example, `com.pankajminda.opensms`), update `applicationId` in `android/app/build.gradle.kts` **before** creating the app entry in Play Console.
 - Remember to increment `versionCode` (currently `20`) and `versionName` (currently `"1.9.0"`) for every subsequent Play Store release.
 
@@ -72,7 +72,7 @@ The signed bundle (with R8 minification and resource shrinking enabled) will be 
 - **Screenshots**: Minimum 2–4 clean phone screenshots (Inbox, Finance Passbook, Smart Reminders, Offers / Rules & Settings)
 
 ### Privacy Policy URL *(Mandatory)*
-Because the app requests SMS and Contacts permissions, Google Play requires a publicly accessible Privacy Policy URL (you can host a `PRIVACY.md` page for free using GitHub Pages). Your policy should clearly state:
+Because the app requests SMS and Contacts permissions, Google Play requires a publicly accessible Privacy Policy URL (for example: `https://github.com/pankajminda/opensms-organizer-android/blob/main/PRIVACY.md`, or hosted via GitHub Pages). Your policy clearly states:
 - All SMS classification, OTP extraction, finance passbook parsing, reminders, and on-device ML run **100% locally on the user's device**.
 - Zero SMS messages, contacts, financial entries, or analytics are uploaded to any server or shared with third parties.
 - Backups are exported only when initiated by the user.

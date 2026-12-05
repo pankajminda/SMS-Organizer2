@@ -1,15 +1,17 @@
-name: Build OpenSMS Organizer Android APK
+name: Build OpenSMS Organizer Android APK & AAB
 
 on:
   push:
     branches: [ main, master ]
+    tags:
+      - 'v*.*.*'
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  build-apk:
+  build-android:
     runs-on: ubuntu-latest
 
     steps:
@@ -43,13 +45,13 @@ jobs:
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > "$KEYSTORE_FILE"
             echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
             echo "HAS_RELEASE_KEYSTORE=true" >> "$GITHUB_ENV"
-            echo "Release keystore configured — building signed Release APK."
+            echo "Release keystore configured — building signed Release APK and Play Store AAB."
           else
             echo "HAS_RELEASE_KEYSTORE=false" >> "$GITHUB_ENV"
-            echo "Release keystore secrets not set — falling back to Debug APK."
+            echo "Release keystore secrets not set — falling back to Debug APK (signed AAB skipped)."
           fi
 
-      - name: Build Signed Release APK
+      - name: Build Signed Release APK & Play Store AAB
         if: env.HAS_RELEASE_KEYSTORE == 'true'
         working-directory: ./android
         env:
@@ -58,23 +60,46 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          gradle assembleRelease --no-daemon --stacktrace
-          cp app/build/outputs/apk/release/app-release.apk ../SMS-Organizer2-release.apk
-          echo "APK_FILE=SMS-Organizer2-release.apk" >> "$GITHUB_ENV"
-          echo "APK_ARTIFACT=SMS-Organizer2-release-apk" >> "$GITHUB_ENV"
-          echo "RELEASE_TAG=latest-release" >> "$GITHUB_ENV"
-          echo "RELEASE_TITLE=SMS Organizer2 (Signed Release APK)" >> "$GITHUB_ENV"
+          gradle assembleRelease bundleRelease --no-daemon --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk ../OpenSMS-Organizer-release.apk
+          cp app/build/outputs/bundle/release/app-release.aab ../OpenSMS-Organizer-release.aab
+          echo "APK_FILE=OpenSMS-Organizer-release.apk" >> "$GITHUB_ENV"
+          echo "APK_ARTIFACT=OpenSMS-Organizer-release-apk" >> "$GITHUB_ENV"
+          echo "AAB_FILE=OpenSMS-Organizer-release.aab" >> "$GITHUB_ENV"
+          echo "AAB_ARTIFACT=OpenSMS-Organizer-release-aab" >> "$GITHUB_ENV"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "RELEASE_TAG=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
+            echo "RELEASE_TITLE=OpenSMS Organizer ${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
+          else
+            echo "RELEASE_TAG=latest-release" >> "$GITHUB_ENV"
+            echo "RELEASE_TITLE=OpenSMS Organizer (Signed Release APK & AAB)" >> "$GITHUB_ENV"
+          fi
+
+      - name: Upload Signed AAB to Google Play (Internal Track)
+        if: env.HAS_RELEASE_KEYSTORE == 'true'
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.opensmsorganizer.app
+          releaseFiles: OpenSMS-Organizer-release.aab
+          track: internal
+          status: completed
 
       - name: Build Debug APK (Fallback)
         if: env.HAS_RELEASE_KEYSTORE != 'true'
         working-directory: ./android
         run: |
           gradle assembleDebug --no-daemon --stacktrace
-          cp app/build/outputs/apk/debug/app-debug.apk ../SMS-Organizer2-debug.apk
-          echo "APK_FILE=SMS-Organizer2-debug.apk" >> "$GITHUB_ENV"
-          echo "APK_ARTIFACT=SMS-Organizer2-debug-apk" >> "$GITHUB_ENV"
-          echo "RELEASE_TAG=latest-debug" >> "$GITHUB_ENV"
-          echo "RELEASE_TITLE=SMS Organizer2 (Latest Debug APK)" >> "$GITHUB_ENV"
+          cp app/build/outputs/apk/debug/app-debug.apk ../OpenSMS-Organizer-debug.apk
+          echo "APK_FILE=OpenSMS-Organizer-debug.apk" >> "$GITHUB_ENV"
+          echo "APK_ARTIFACT=OpenSMS-Organizer-debug-apk" >> "$GITHUB_ENV"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            echo "RELEASE_TAG=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
+            echo "RELEASE_TITLE=OpenSMS Organizer ${GITHUB_REF_NAME} (Debug APK)" >> "$GITHUB_ENV"
+          else
+            echo "RELEASE_TAG=latest-debug" >> "$GITHUB_ENV"
+            echo "RELEASE_TITLE=OpenSMS Organizer (Latest Debug APK)" >> "$GITHUB_ENV"
+          fi
 
       - name: Clean up temporary keystore file
         if: always()
@@ -87,12 +112,38 @@ jobs:
           path: ${{ env.APK_FILE }}
           retention-days: 30
 
-      - name: Publish Direct Download Release
+      - name: Upload Signed Play Store AAB Artifact
+        if: env.HAS_RELEASE_KEYSTORE == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.AAB_ARTIFACT }}
+          path: ${{ env.AAB_FILE }}
+          retention-days: 30
+
+      - name: Publish Signed Release (APK + AAB)
+        if: env.HAS_RELEASE_KEYSTORE == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           name: ${{ env.RELEASE_TITLE }}
-          body: Direct installable Android APK built automatically from main. Download `${{ env.APK_FILE }}` directly on your Android phone to install.
-          prerelease: ${{ env.HAS_RELEASE_KEYSTORE != 'true' }}
+          body: |
+            Signed Android release built automatically from `${{ github.ref_name }}`:
+            - **Direct install (APK):** `${{ env.APK_FILE }}`
+            - **Google Play Store bundle (AAB):** `${{ env.AAB_FILE }}`
+          generate_release_notes: true
+          prerelease: false
+          make_latest: true
+          files: |
+            ${{ env.APK_FILE }}
+            ${{ env.AAB_FILE }}
+
+      - name: Publish Debug Fallback Release (APK)
+        if: env.HAS_RELEASE_KEYSTORE != 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: ${{ env.RELEASE_TITLE }}
+          body: Direct installable Debug Android APK built automatically from main. Configure release keystore secrets to also build the signed Play Store `.aab` bundle.
+          prerelease: true
           make_latest: true
           files: ${{ env.APK_FILE }}

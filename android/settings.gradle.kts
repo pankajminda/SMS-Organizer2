@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "SMSOrganizer2"
+rootProject.name = "OpenSMSOrganizer"
 include(":app")

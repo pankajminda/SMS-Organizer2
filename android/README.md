@@ -1,4 +1,4 @@
-# SMS Organizer2 — Native Android Default SMS App (Kotlin + Jetpack Compose)
+# OpenSMS Organizer — Native Android Default SMS App (Kotlin + Jetpack Compose)
 
 A privacy-first, 100% on-device native Android SMS client designed to replace Microsoft SMS Organizer and run as your device's **Default SMS Handler (`RoleManager.ROLE_SMS`)**.
 
@@ -22,4 +22,4 @@ Android strictly requires 4 manifest components to list an app in **Settings →
 1. Open the `/android` folder in **Android Studio (Ladybug or newer)** with JDK 17.
 2. Let Gradle sync (`compileSdk = 35`, `minSdk = 26`).
 3. Connect your Android phone with USB Debugging enabled (or run an emulator) and click **Run ▶** to install the APK (`./gradlew assembleDebug`).
-4. Launch **SMS Organizer2** and tap **Enable** on the Default SMS prompt to grant `RoleManager.ROLE_SMS`.
+4. Launch **OpenSMS Organizer** and tap **Enable** on the Default SMS prompt to grant `RoleManager.ROLE_SMS`.
