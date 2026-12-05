@@ -75,8 +75,9 @@ jobs:
             echo "RELEASE_TITLE=OpenSMS Organizer (Signed Release APK & AAB)" >> "$GITHUB_ENV"
           fi
 
+      # Disabled until initial Play Console upload & GOOGLE_PLAY_SERVICE_ACCOUNT_JSON are ready
       - name: Upload Signed AAB to Google Play (Internal Track)
-        if: env.HAS_RELEASE_KEYSTORE == 'true'
+        if: false
         uses: r0adkll/upload-google-play@v1
         with:
           serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
